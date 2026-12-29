@@ -2584,6 +2584,7 @@ function render(){
       <th class="resizable" data-colkey="dev" style="width:${cw('dev',128)}px">Dev</th>
       <th class="resizable" data-colkey="inicio" style="width:${cw('inicio',118)}px">Inicio</th>
       <th class="resizable" data-colkey="fin" style="width:${cw('fin',118)}px">Fin</th>
+      <th class="resizable" data-colkey="wend" style="width:${cw('wend',118)}px;background:#E3F6EE;color:#176B4D" title="Fin de la garantía: base (Fin Real de la 1ª vez que se completó) + días de garantía. Editable.">🛡 Fin Garantía</th>
       <th class="resizable" data-colkey="deps" style="width:${cw('deps',100)}px">Depende de</th>
       <th class="resizable" data-colkey="wicli" style="width:${cw('wicli',90)}px">WI Cliente</th>
       <th class="resizable" data-colkey="wi" style="width:${cw('wi',110)}px">Work Item</th>
@@ -2612,7 +2613,7 @@ function render(){
         <th style="text-align:center;padding:2px 0;"><div style="display:inline-flex;gap:2px;justify-content:center;"><button onclick="bumpDelayDaysPausado(-1)" title="Restar 1 día de retención a TODAS las tareas en Pausado" style="width:22px;height:22px;font-size:14px;border-radius:4px;border:0.5px solid #b4b2a9;background:#f1efe8;cursor:pointer;font-weight:700;line-height:1;color:#5f5e5a;">−</button><button onclick="bumpDelayDaysPausado(1)" title="Sumar 1 día de retención a TODAS las tareas en Pausado" style="width:22px;height:22px;font-size:14px;border-radius:4px;border:0.5px solid #b4b2a9;background:#f1efe8;cursor:pointer;font-weight:700;line-height:1;color:#5f5e5a;">+</button></div></th>
         <th style="text-align:center;padding:2px 0;"><div style="display:inline-flex;gap:2px;justify-content:center;"><button onclick="bumpTestDaysProbando(-1)" title="Restar 1 día de pruebas cliente a TODAS las tareas en Probando" style="width:22px;height:22px;font-size:14px;border-radius:4px;border:0.5px solid #b4b2a9;background:#f1efe8;cursor:pointer;font-weight:700;line-height:1;color:#5f5e5a;">−</button><button onclick="bumpTestDaysProbando(1)" title="Sumar 1 día de pruebas cliente a TODAS las tareas en Probando" style="width:22px;height:22px;font-size:14px;border-radius:4px;border:0.5px solid #b4b2a9;background:#f1efe8;cursor:pointer;font-weight:700;line-height:1;color:#5f5e5a;">+</button></div></th>
         <th><button class="filter-btn" onclick="openFilterPopup(event,'dev')" title="Filtrar Dev" style="max-width:138px;min-width:138px;">${filterButtonLabel('dev',proj)}</button></th>
-        <th></th><th></th><th></th><th></th><th></th><th></th><th></th>
+        <th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th>
       </tr></thead><tbody>`;
 
   filteredSch.forEach(t=>{
@@ -2730,7 +2731,7 @@ function render(){
           return `<div style="display:flex;flex-direction:column;gap:2px;">
             <input type="date" class="ce" style="width:108px;font-size:11px" value="${devVal}" onchange="sf('${t.id}','eoDev',this.value||null)" title="Fin Dev (entrega del desarrollador)">
             <input type="date" class="ce ${hOe?'ov':''}" style="width:108px;font-size:11px" value="${realVal}" onchange="sf('${t.id}','eo',this.value||null)" title="Fin Real (cierre cliente)">
-          </div>${rwkBadge}${reopBadge}${warrantyBadgeHtml(t,proj)}`;
+          </div>${rwkBadge}${reopBadge}`;
         }
         // Para Probando / Garantía: input editable de Fin Dev (arriba) + Plan (abajo)
         if(t.estado==='pruebas_cliente'||t.estado==='en_garantia'){
@@ -2738,10 +2739,11 @@ function render(){
           return `<div style="display:flex;flex-direction:column;gap:2px;">
             <input type="date" class="ce" style="width:108px;font-size:11px${devVal?'':';border-color:#ba7517;background:#fdf6e9'}" value="${devVal}" onchange="sf('${t.id}','eoDev',this.value||null)" title="Fin Dev (entrega del desarrollador)" placeholder="Fin Dev">
             <input type="date" class="ce ${hOe?'ov':''}" style="width:108px;font-size:11px" value="${eoDisplay}" onchange="sf('${t.id}','eo',this.value||null)" ${eDis?'disabled':''} title="Plan / Fin estimado">
-          </div>${rwkBadge}${reopBadge}${warrantyBadgeHtml(t,proj)}`;
+          </div>${rwkBadge}${reopBadge}`;
         }
         return `<input type="date" class="ce ${hOe?'ov':''}" style="width:108px" value="${eoDisplay}" onchange="sf('${t.id}','eo',this.value||null)" ${eDis?'disabled':''}>${rwkBadge}${reopBadge}`;
       })()}</td>
+      <td style="text-align:center">${warrantyCellHtml(t,proj)}</td>
       ${dd}
       <td><input class="ce" style="width:72px;text-align:center" maxlength="9" inputmode="numeric" placeholder="S/N" value="${t.wiCliente||''}" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,9)" onchange="sf('${t.id}','wiCliente',this.value)"></td>
       <td>${wiCell}</td>
@@ -2856,7 +2858,7 @@ function render(){
     <td colspan="3">Total</td>
     <td></td>
     <td style="text-align:center">${tH}</td>
-    <td colspan="13"></td>
+    <td colspan="14"></td>
     <td class="summary-cell" style="font-size:11px;color:#888780;">${wdB(minD,maxD)} días hábiles · ~${tW} sem. · fin: ${fmt(maxD)}</td>
   </tr></tbody></table></div>`;
 
@@ -2930,6 +2932,7 @@ function setE(taskId,v){
     t.eoReal = t.eoReal || iso(TODAY);
     t.eo = t.eoReal;
     t.estado=v;
+    if(!t.warrantyBase&&!t.prMergedAt&&t.eoReal){t.warrantyBase=t.eoReal;t.warrantySource='fin_real';}
   }else{
     t.estado=v;
 
@@ -3063,6 +3066,7 @@ function setE(taskId,v){
 
   // Auto-backup en cada cambio de estado
   if(v!==prev)autoBackupState(`${taskId}: ${prev}→${v}`);
+  if(v!==prev&&isDoneE(v))setTimeout(()=>reconcileAllWarranties({quiet:true}),50);
 }
 
 function promptDescarteMotivo(taskId,prevEstado){
@@ -3458,8 +3462,6 @@ function sf(taskId,field,value){
       showToast('⚠ La fecha fin real no puede ser menor que la fecha inicio','error');
       t.eoReal=t.so;
     }
-    // Corregir el Fin Real mueve la base de la garantía (si se calculó con él)
-    if(t.eoReal&&t.warrantySource==='fin_real')t.warrantyBase=t.eoReal;
   }
 
   if(field==='eoDev'){
@@ -3472,7 +3474,6 @@ function sf(taskId,field,value){
       showToast('⚠ Fin Dev no puede ser posterior al Fin Real (cierre cliente)','error');
       t.eoDev=t.eoReal;
     }
-    if(t.eoDev&&t.warrantySource==='fin_dev')t.warrantyBase=t.eoDev;
   }
 
   if(field==='horasRetrabajo'){
@@ -3803,7 +3804,7 @@ let _prScanRunning=false;
 
 function globalWarrantyDays(){return Number(G.warrantyDays)>0?Number(G.warrantyDays):90;}
 function projWarrantyDays(proj){return Number(proj?.warrantyDays)>0?Number(proj.warrantyDays):globalWarrantyDays();}
-const WARRANTY_SRC_LBL={pr:'PR',fin_real:'Fin Real',fin_dev:'Fin Dev'};
+const WARRANTY_SRC_LBL={pr:'PR',fin_real:'Fin Real',fin_dev:'Fin Dev',manual:'Manual'};
 function warrantyBaseInfo(t){
   if(!t)return null;
   if(t.prMergedAt)return{base:t.prMergedAt,src:'pr'};
@@ -3821,6 +3822,8 @@ function warrantyStartDate(t,proj){
 }
 function warrantyEndDate(t,proj){
   const i=warrantyBaseInfo(t);if(!i)return null;
+  // Fin de garantía fijado a mano en la columna "Fin Garantía": manda sobre el cálculo
+  if(t.warrantyEndManual){const m=parseDate(t.warrantyEndManual);if(m)return m;}
   const d=parseDate(i.base);if(!d)return null;
   d.setDate(d.getDate()+projWarrantyDays(proj));
   return d;
@@ -3942,8 +3945,12 @@ function reconcileTaskWarranty(t,proj,force){
   const wasDone=isDoneT(t);
   let target;
   if(TODAY<norm(start)){
-    // Aún no empieza (p.ej. completada hoy): queda/vuelve a Completado
-    if(prev!=='cerrado')return null;
+    // Aún no empieza (p.ej. completada hoy): queda/vuelve a Completado. La base se fija ya,
+    // para que una reapertura el mismo día no la pierda.
+    if(prev!=='cerrado'){
+      if(!t.warrantyBase&&info.src!=='pr'){t.warrantyBase=info.base;t.warrantySource=info.src;_warrantyDirty=true;}
+      return null;
+    }
     target='completado';
   }else if(TODAY<=norm(end)){
     target='en_garantia';
@@ -4027,8 +4034,10 @@ function showWarrantyReport(blocks){
 }
 
 // Reconciliación sin red: al abrir la app y al cambiar los días de garantía o el Fin Real
-function reconcileAllWarranties(){
+let _warrantyDirty=false;
+function reconcileAllWarranties(opts){
   if(_safeMode)return;
+  const quiet=!!(opts&&opts.quiet); // quiet: aviso breve en vez de ventana (no pisa otras ventanas abiertas)
   const pre=JSON.stringify(G);
   const blocks=[];const toSync=[];
   G.projects.forEach(p=>{
@@ -4038,11 +4047,13 @@ function reconcileAllWarranties(){
       toSync.push({p,tasks:ch.filter(c=>c.from!==c.to).map(c=>c.t)});
     }
   });
-  if(!blocks.length)return;
+  if(!blocks.length){if(_warrantyDirty){_warrantyDirty=false;saveState();}return;}
+  _warrantyDirty=false;
   snapshotBefore(pre,'antes de reconciliar garantías');
   saveState();renderSidebar();render();
   requestAnimationFrame(()=>applyRealBarPositions());
-  showWarrantyReport(blocks);
+  if(quiet||document.querySelector('#modal-area .modal'))showToast('🛡 '+blocks.map(b=>b.lines.join(' | ')).join(' | '),'success');
+  else showWarrantyReport(blocks);
   toSync.forEach(x=>syncChangedStates(x.p,x.tasks));
 }
 // Compatibilidad con llamadas anteriores
@@ -4114,6 +4125,60 @@ function setTaskManualPR(taskId){
   else reconcileAllWarranties();
 }
 
+// Columna "🛡 Fin Garantía": fecha editable + estado (días restantes / vencida / inicia)
+function warrantyCellHtml(t,proj){
+  if(t.estado==='descartado_cliente')return '';
+  const info=warrantyBaseInfo(t);
+  const relevant=info&&(['en_garantia','completado','cerrado'].includes(t.estado)||t.warrantyBase);
+  if(!relevant&&t.estado!=='en_garantia')return '<span style="color:#b4b2a9">—</span>';
+  const end=info?warrantyEndDate(t,proj):null,start=info?warrantyStartDate(t,proj):null;
+  const left=end?Math.round((norm(end)-TODAY)/86400000):null;
+  let sub='',col='#888780';
+  if(!info)sub='<span style="color:#9a5b00">sin fecha base</span>';
+  else if(TODAY<norm(start)){sub='inicia '+fmt(start);col='#5f5e5a';}
+  else if(left>=0){sub=left+' día'+(left===1?'':'s')+' restante'+(left===1?'':'s');col=left<=7?'#b25500':'#176B4D';}
+  else sub='vencida';
+  const manual=!!t.warrantyEndManual;
+  const tip=info?`Base ${WARRANTY_SRC_LBL[info.src]} ${fmt(parseDate(info.base))} · del ${fmt(start)} al ${fmt(end)}${manual?' (fin fijado a mano)':' ('+projWarrantyDays(proj)+' días)'}`:'Sin fecha base: indica aquí el fin de la garantía';
+  const reset=manual?`<span onclick="resetWarrantyEnd('${t.id}')" title="Volver al cálculo automático (base + ${projWarrantyDays(proj)} días)" style="cursor:pointer;color:#0c447c;margin-left:4px;">↺</span>`:'';
+  return `<input type="date" class="ce" style="width:108px;font-size:11px;${manual?'border-color:#0c447c;background:#eef2fb;':''}" value="${end?iso(end):''}" onchange="setWarrantyEnd('${t.id}',this.value)" title="${tip.replace(/"/g,'&quot;')}">
+    <div style="font-size:9px;color:${col};margin-top:2px;">${sub}${manual?' · <span style="color:#0c447c">manual</span>':''}${reset}</div>`;
+}
+function setWarrantyEnd(taskId,value){
+  const proj=activeProject();
+  const t=proj.tasks.find(x=>x.id===taskId);if(!t)return;
+  if(!value){resetWarrantyEnd(taskId);return;}
+  const info=warrantyBaseInfo(t);
+  if(!info){
+    // Sin base: se toma como base (fin − días) y origen Manual
+    const b=parseDate(value);b.setDate(b.getDate()-projWarrantyDays(proj));
+    t.warrantyBase=iso(b);t.warrantySource='manual';
+  }else if(!t.warrantyBase&&info.src!=='pr'){t.warrantyBase=info.base;t.warrantySource=info.src;}
+  t.warrantyEndManual=value;
+  if(!Array.isArray(t.cycleEvents))t.cycleEvents=[];
+  t.cycleEvents.push({tipo:'fin-garantia-manual',fecha:iso(TODAY),valor:value});
+  saveState();render();
+  showToast(`🛡 ${taskId}: fin de garantía fijado a mano ${fmt(parseDate(value))}`,'success');
+  reconcileAllWarranties();
+}
+function resetWarrantyEnd(taskId){
+  const proj=activeProject();
+  const t=proj.tasks.find(x=>x.id===taskId);if(!t)return;
+  if(!t.warrantyEndManual)return;
+  t.warrantyEndManual=null;
+  saveState();render();
+  showToast(`🛡 ${taskId}: fin de garantía automático`,'success');
+  reconcileAllWarranties();
+}
+function warrantyEndExport(t,proj){
+  if(t.estado==='descartado_cliente')return{inicio:'',fin:'',estado:''};
+  const info=warrantyBaseInfo(t);
+  if(!info||!(['en_garantia','completado','cerrado'].includes(t.estado)||t.warrantyBase))return{inicio:'',fin:'',estado:''};
+  const s=warrantyStartDate(t,proj),e=warrantyEndDate(t,proj);
+  const left=Math.round((norm(e)-TODAY)/86400000);
+  const est=TODAY<norm(s)?'Por iniciar':left>=0?`Vigente (${left} d)`:'Vencida';
+  return{inicio:iso(s),fin:iso(e),estado:est+(t.warrantyEndManual?' · manual':'')};
+}
 function warrantyBadgeHtml(t,proj){
   const info=warrantyBaseInfo(t);
   const showStates=['en_garantia','completado','cerrado'];
@@ -4439,6 +4504,7 @@ async function exportPDF(){
           <th style="background:#f1efe8;padding:5px 7px;border:0.5px solid #d3d1c7;width:60px;">WI Cliente</th>
           <th style="background:#f1efe8;padding:5px 7px;border:0.5px solid #d3d1c7;width:86px;">Inicio</th>
           <th style="background:#f1efe8;padding:5px 7px;border:0.5px solid #d3d1c7;width:86px;">Fin</th>
+          <th style="background:#E3F6EE;color:#176B4D;padding:5px 7px;border:0.5px solid #d3d1c7;width:96px;">Fin Garantía</th>
           <th style="background:#f1efe8;padding:0;border:0.5px solid #d3d1c7;width:${tcp}px;vertical-align:top;">
             <table style="width:100%;border-collapse:collapse;font-size:10px;">
               <tr>${ms.map(m=>`<td colspan="${m.n}" style="background:#f1efe8;text-align:center;padding:3px 2px;border:0.5px solid #d3d1c7;font-weight:500;color:#5f5e5a;overflow:hidden;white-space:nowrap;">${m.label}</td>`).join('')}</tr>
@@ -4466,6 +4532,7 @@ async function exportPDF(){
             <td style="padding:3px 7px;border:0.5px solid #d3d1c7;background:${rowBg};text-align:center;">${t.wiCliente||'S/N'}</td>
             <td style="padding:3px 7px;border:0.5px solid #d3d1c7;background:${rowBg};">${fmt(t.start)}</td>
             <td style="padding:3px 7px;border:0.5px solid #d3d1c7;background:${rowBg};">${fmt(t.end)}</td>
+            <td style="padding:3px 7px;border:0.5px solid #d3d1c7;background:${rowBg};white-space:nowrap;">${(()=>{const w=warrantyEndExport(t,proj);return w.fin?fmt(parseDate(w.fin))+'<div style="font-size:8px;color:#888780">'+w.estado+'</div>':'—';})()}</td>
             <td style="padding:0;border:0.5px solid #d3d1c7;background:${rowBg};height:24px;position:relative;">
               <div style="position:relative;height:24px;width:${tcp}px;">
                 <div style="position:absolute;top:0;left:${tpx}px;width:${DAY_PX}px;height:24px;background:rgba(226,75,74,0.07);"></div>
@@ -4547,6 +4614,9 @@ function exportExcel(){
       'Inicio':t.so||(t.start?iso(t.start):''),
       'Entrega a Pruebas':t.eoDev||'',
       'Fin':t.eo||t.eoPlan||(t.end?iso(t.end):''),
+      'Inicio Garantía':warrantyEndExport(t,proj).inicio,
+      'Fin Garantía':warrantyEndExport(t,proj).fin,
+      'Estado Garantía':warrantyEndExport(t,proj).estado,
       'Fecha descarte':t.fechaDescarte||'',
       'Motivo descarte':t.motivoDescarte||'',
       'Dependencias':(t.deps||[]).join(', ')
@@ -4561,7 +4631,7 @@ function exportExcel(){
       {wch:14},{wch:14},{wch:34},{wch:5},
       {wch:7},{wch:7},{wch:9},{wch:9},{wch:6},
       {wch:9},{wch:14},{wch:18},{wch:11},{wch:11},
-      {wch:12},{wch:17},{wch:12},{wch:12},{wch:40},{wch:20}
+      {wch:12},{wch:17},{wch:12},{wch:13},{wch:13},{wch:18},{wch:12},{wch:40},{wch:20}
     ];
 
     const wb=XLSX.utils.book_new();
