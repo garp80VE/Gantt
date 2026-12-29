@@ -303,6 +303,10 @@ select.cs{font-size:12px;padding:2px 3px;border-radius:3px;border:0.5px solid #b
       <span>📊</span>
       <span class="sb-collapsed-hide">Carga del equipo</span>
     </div>
+    <div class="sb-bottom-btn" onclick="setGlobalWarrantyDays()" title="Días naturales de garantía desde el merge del PR (global)">
+      <span>🛡</span>
+      <span class="sb-collapsed-hide">Garantía global: <b id="sb-war-days">90</b> días</span>
+    </div>
     <div class="sb-bottom-btn" onclick="exportAllJSON()">
       <span>↓</span>
       <span class="sb-collapsed-hide">Exportar todo</span>
@@ -408,6 +412,12 @@ function sanitizeProject(p,i){
     if(p.devops.stTerminado&&!p.devops.stCompletado)p.devops.stCompletado=p.devops.stTerminado;
     if(p.devops.autoSync===undefined)p.devops.autoSync=true;
   }
+  // Garantía por PR (merge a rama de entrega)
+  if(typeof p.devops.prRepos!=='string')p.devops.prRepos='';
+  if(!p.devops.prBranch||typeof p.devops.prBranch!=='string')p.devops.prBranch='main';
+  if(p.devops.prLastCheck===undefined)p.devops.prLastCheck=null;
+  if(!p.prCache||typeof p.prCache!=='object')p.prCache={};
+  if(p.warrantyDays===undefined||p.warrantyDays===''||(p.warrantyDays!==null&&!(Number(p.warrantyDays)>0)))p.warrantyDays=null;
   if(!Array.isArray(p.devs))p.devs=[];
   if(!Array.isArray(p.tasks))p.tasks=[];
   if(!p.globalStart||typeof p.globalStart!=='string')p.globalStart='2026-03-20';
@@ -468,6 +478,12 @@ function sanitizeProject(p,i){
     } else {
       if(!t.eo && t.eoPlan)t.eo=t.eoPlan;
     }
+    if(t.prId===undefined)t.prId=null;
+    if(t.prMergedAt===undefined)t.prMergedAt=null;
+    if(t.prUrl===undefined)t.prUrl=null;
+    if(t.prRepo===undefined)t.prRepo=null;
+    if(t.prManual===undefined||t.prManual===null)t.prManual='';
+    if(!Array.isArray(t.prLog))t.prLog=[];
     if(t.wiCliente===undefined||t.wiCliente===null||String(t.wiCliente).trim()==='')t.wiCliente='';
     else t.wiCliente=String(t.wiCliente).replace(/[^0-9]/g,'').slice(0,9);
   });
@@ -508,6 +524,7 @@ function loadState(){
     if(!Array.isArray(G.globalDevs))G.globalDevs=[];
     if(!G.companyName||typeof G.companyName!=='string')G.companyName='AP-AXO';
     if(typeof G.sidebarCollapsed!=='boolean')G.sidebarCollapsed=false;
+    if(!(Number(G.warrantyDays)>0))G.warrantyDays=90;
     G.projects=G.projects.map((p,i)=>sanitizeProject(p,i));
     G.globalDevs.forEach(d=>{
       if(d.avail===undefined||d.avail===null)d.avail=100;
@@ -1454,6 +1471,7 @@ function toggleSidebar(){
 }
 
 function renderSidebar(){
+  const _wd=document.getElementById('sb-war-days');if(_wd)_wd.textContent=globalWarrantyDays();
   const list=document.getElementById('sb-proj-list');
   if(!list)return;
   list.innerHTML=G.projects.map(p=>`
@@ -2247,6 +2265,10 @@ function render(){
   // Extender el rango del calendario para incluir fechas de reaperturas post-cierre
   // (así el segundo bar tiene celdas donde posicionarse)
   timelineSource.forEach(t=>{
+    if(t.prMergedAt){
+      const _m=parseDate(t.prMergedAt);if(_m)allD.push(_m);
+      const _we=warrantyEndDate(t,proj);if(_we)allD.push(_we);
+    }
     if(Array.isArray(t.reopenLog)){
       t.reopenLog.forEach(rp=>{
         if(rp.startedAt){const d=parseDate(rp.startedAt);if(d)allD.push(d);}
@@ -2307,6 +2329,10 @@ function render(){
     }
   });
 
+  {
+    const _noPr=proj.tasks.filter(t=>t.estado==='en_garantia'&&!t.prMergedAt);
+    if(_noPr.length)W.push({type:'warning',msg:`${_noPr.length} tarea(s) En Garantía sin PR merged a ${proj.devops.prBranch||'main'} detectado (${_noPr.map(t=>t.id).join(', ')}): su garantía no puede demostrarse ni cerrarse automáticamente.`});
+  }
   if(W.length===0)W.push({type:'success',msg:'Sin alertas. El plan está dentro de los parámetros esperados.'});
 
   let h=`
@@ -2361,6 +2387,21 @@ function render(){
           <input id="do-st-cancelled" style="font-size:11px;padding:2px 6px;border-radius:4px;border:0.5px solid #b4b2a9;width:100px;background:#f5f5f3;" value="${proj.devops.stDescartadoCliente||'Cancelled'}" onblur="saveDevopsConfig()" readonly disabled>
           <button onclick="testConnection()" id="btn-test-conn" style="font-size:11px;padding:3px 10px;border-radius:6px;cursor:pointer;border:0.5px solid #0078d4;background:#e6f1fb;color:#0078d4;">Probar conexión</button>
           <button onclick="fetchWIStates()" style="font-size:11px;padding:3px 10px;border-radius:6px;cursor:pointer;border:0.5px solid #b4b2a9;background:#f1efe8;color:#5f5e5a;">⟳ Consultar estados</button>
+        </div>
+      </div>
+      <div style="margin-top:12px;padding-top:10px;border-top:0.5px dashed #d3d1c7;">
+        <div style="font-size:12px;font-weight:600;color:#176B4D;margin-bottom:6px;">🛡 Garantía por PR</div>
+        <div class="devops-fields">
+          <div class="devops-field" style="flex:1;min-width:280px;"><label>Repos con PRs (Proyecto ADO o Proyecto/Repo, separa con ;)</label><input id="do-pr-repos" style="width:100%" placeholder="BC Rinde Gasto Integration; OtroProyecto/OtroRepo" value="${String(proj.devops.prRepos||'').replace(/"/g,'&quot;')}" onblur="saveDevopsConfig()"></div>
+          <div class="devops-field"><label>Rama de entrega</label><input id="do-pr-branch" class="short" placeholder="main" value="${proj.devops.prBranch||'main'}" onblur="saveDevopsConfig()"></div>
+          <div class="devops-field"><label>Días garantía (proyecto)</label><input id="do-war-days" class="short" type="number" min="1" placeholder="global: ${globalWarrantyDays()}" value="${proj.warrantyDays||''}" onblur="saveDevopsConfig()"></div>
+          <div class="devops-field"><label>&nbsp;</label><button id="btn-check-prs" onclick="checkPRWarranties()" style="font-size:11px;padding:4px 10px;border-radius:6px;cursor:pointer;border:0.5px solid #1D9E75;background:#E3F6EE;color:#176B4D;" ${prConfigured(proj)?'':'disabled title="Configura DevOps y los repos de PR"'}>🔄 Revisar PRs</button></div>
+        </div>
+        <div style="margin-top:6px;font-size:11px;color:#888780;">
+          Un PR <b>completado (merged)</b> hacia <b>${proj.devops.prBranch||'main'}</b> pasa la tarea a <b>En Garantía</b> desde la fecha de merge, durante <b>${projWarrantyDays(proj)} días naturales</b>${proj.warrantyDays?'':' (valor global)'}; al vencer pasa a <b>Completado</b>.
+          Cruce: WI enlazado al PR → código de tarea o #WI en título/descripción/rama → nº de PR manual (✎ en la tarea). El primer merge inicia el plazo; los PRs posteriores no lo reinician.
+          El PAT necesita además <strong>Code — Read</strong>. Se revisa al abrir la app (máx. cada 10 min).
+          ${proj.devops.prLastCheck?' Última revisión: '+new Date(proj.devops.prLastCheck).toLocaleString('es-ES')+'.':''}
         </div>
       </div>
     </div>
@@ -2468,6 +2509,13 @@ function render(){
     <div class="sc" style="min-width:170px"><div class="sc-label">Horas remanentes</div><div class="sc-val">${realUsage.remainingReal}</div><div style="margin-top:4px;font-size:9px;color:#888780;line-height:1.2"><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;text-align:center;font-weight:500;"><span>H.Dev</span><span>H.Test</span><span>Gar</span></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;text-align:center;color:#5f5e5a;margin-top:2px;"><span>${realUsage.remDev}</span><span>${realUsage.remTest}</span><span>${realUsage.remGar}</span></div></div><div class="sc-sub">solo cerradas</div></div>
     <div class="sc" style="${realUsage.retrabajoTotal>0?'background:#fdecec':''}"><div class="sc-label">Costo retrabajo</div><div class="sc-val" style="${realUsage.retrabajoTotal>0?'color:#9C2A2A':''}">${realUsage.retrabajoTotal}<span style="font-size:11px;color:#888780">h</span></div><div class="sc-sub">${realUsage.ciclosTotal} ciclos · ${realUsage.tasksWithRework} tarea${realUsage.tasksWithRework===1?'':'s'}</div></div>
     <div class="sc"><div class="sc-label">WI vinculados</div><div class="sc-val">${proj.tasks.filter(t=>t.wiId).length}<span style="font-size:12px;color:#888780">/${proj.tasks.length}</span></div></div>
+    ${(()=>{
+      const _wt=proj.tasks.filter(t=>t.estado==='en_garantia'&&t.prMergedAt);
+      const _ends=_wt.map(t=>warrantyEndDate(t,proj)).filter(Boolean);
+      const _max=_ends.length?new Date(Math.max(..._ends.map(d=>d.getTime()))):null;
+      const _noPr=proj.tasks.filter(t=>t.estado==='en_garantia'&&!t.prMergedAt).length;
+      return `<div class="sc" style="background:#E3F6EE"><div class="sc-label" style="color:#176B4D">🛡 Fin garantías</div><div class="sc-val" style="color:#176B4D;font-size:${_max?'15px':'18px'}">${_max?fmt(_max):'—'}</div><div class="sc-sub">${_wt.length} con PR · ${projWarrantyDays(proj)}d${_noPr?` · <span style="color:#9a5b00">${_noPr} sin PR</span>`:''}</div></div>`;
+    })()}
   </div>
 
   <div class="dev-status">`;
@@ -2666,7 +2714,7 @@ function render(){
           return `<div style="display:flex;flex-direction:column;gap:2px;">
             <input type="date" class="ce" style="width:108px;font-size:11px" value="${devVal}" onchange="sf('${t.id}','eoDev',this.value||null)" title="Fin Dev (entrega del desarrollador)">
             <input type="date" class="ce ${hOe?'ov':''}" style="width:108px;font-size:11px" value="${realVal}" onchange="sf('${t.id}','eo',this.value||null)" title="Fin Real (cierre cliente)">
-          </div>${rwkBadge}${reopBadge}`;
+          </div>${rwkBadge}${reopBadge}${warrantyBadgeHtml(t,proj)}`;
         }
         // Para Probando / Garantía: input editable de Fin Dev (arriba) + Plan (abajo)
         if(t.estado==='pruebas_cliente'||t.estado==='en_garantia'){
@@ -2674,7 +2722,7 @@ function render(){
           return `<div style="display:flex;flex-direction:column;gap:2px;">
             <input type="date" class="ce" style="width:108px;font-size:11px${devVal?'':';border-color:#ba7517;background:#fdf6e9'}" value="${devVal}" onchange="sf('${t.id}','eoDev',this.value||null)" title="Fin Dev (entrega del desarrollador)" placeholder="Fin Dev">
             <input type="date" class="ce ${hOe?'ov':''}" style="width:108px;font-size:11px" value="${eoDisplay}" onchange="sf('${t.id}','eo',this.value||null)" ${eDis?'disabled':''} title="Plan / Fin estimado">
-          </div>${rwkBadge}${reopBadge}`;
+          </div>${rwkBadge}${reopBadge}${warrantyBadgeHtml(t,proj)}`;
         }
         return `<input type="date" class="ce ${hOe?'ov':''}" style="width:108px" value="${eoDisplay}" onchange="sf('${t.id}','eo',this.value||null)" ${eDis?'disabled':''}>${rwkBadge}${reopBadge}`;
       })()}</td>
@@ -2751,6 +2799,14 @@ function render(){
                 +'<span class="gantt-bar-label">'+_reopLabel+'</span>'
                 +'</div>';
             });
+            // Tramo de garantía: merge del PR → merge + días de garantía (franja fina inferior)
+            if(t.prMergedAt){
+              const _wEnd=warrantyEndDate(t,proj);
+              if(_wEnd){
+                const _wTitle='🛡 Garantía PR #'+t.prId+' · '+fmt(parseDate(t.prMergedAt))+' → '+fmt(_wEnd)+' ('+projWarrantyDays(proj)+' días)';
+                _barsHtml+='<div class="gantt-range gantt-bar" data-start="'+t.prMergedAt+'" data-end="'+iso(_wEnd)+'" style="left:0px;width:0px;top:22px;height:5px;z-index:2;border:none;border-radius:2px;background:repeating-linear-gradient(45deg,#1D9E75 0 4px,#9FE1C8 4px 8px);" title="'+_wTitle.replace(/"/g,'&quot;')+'"></div>';
+              }
+            }
             return _barsHtml;
           })()}
         </div>
@@ -3620,8 +3676,15 @@ function saveDevopsConfig(){
   proj.devops.stCompletado=document.getElementById('do-st-done')?.value.trim()||proj.devops.stCompletado||'Done';
   proj.devops.stEnGarantia=document.getElementById('do-st-warranty')?.value.trim()||'Warranty';
   proj.devops.stDescartadoCliente=document.getElementById('do-st-cancelled')?.value.trim()||'Cancelled';
+  const _prRepos=document.getElementById('do-pr-repos');
+  if(_prRepos)proj.devops.prRepos=_prRepos.value.trim();
+  const _prBranch=document.getElementById('do-pr-branch');
+  if(_prBranch)proj.devops.prBranch=_prBranch.value.trim().replace(/^refs\/heads\//,'')||'main';
+  const _warDays=document.getElementById('do-war-days');
+  if(_warDays){const n=parseInt(_warDays.value);proj.warrantyDays=n>0?n:null;}
   saveState();render();
   if(devopsConfigured(proj))showToast('✓ Configuración DevOps guardada','success');
+  closeExpiredWarrantiesAll();
 }
 
 function toggleAutoSync(){
@@ -3678,8 +3741,8 @@ async function createWI(taskId){
   }
 }
 
-async function syncWIState(taskId,newEstado){
-  const proj=activeProject();
+async function syncWIState(taskId,newEstado,projArg){
+  const proj=projArg||activeProject();
   if(!devopsConfigured(proj))return;
   const t=proj.tasks.find(x=>x.id===taskId);if(!t||!t.wiId)return;
   try{
@@ -3690,6 +3753,267 @@ async function syncWIState(taskId,newEstado){
     if(resp.ok)showToast(`✓ WI #${t.wiId} → ${getEstadoWI(newEstado,proj)}`,'success');
     else throw new Error('HTTP '+resp.status);
   }catch(err){showToast(`Error sync WI #${t.wiId}: ${err.message}`,'error');}
+}
+
+// ═══════════════════════════════════════════════════════════════
+// GARANTÍA POR PR (merge a la rama de entrega en Azure DevOps)
+// ═══════════════════════════════════════════════════════════════
+// - Un PR completado (merged) hacia proj.devops.prBranch (default main) inicia la garantía.
+// - Cruce PR↔tarea: 1) WI enlazado al PR, 2) código de tarea / #wiId en título, descripción o rama,
+//   3) nº de PR manual en la tarea (manda sobre lo automático).
+// - Inicio = PRIMER merge; PRs posteriores quedan en t.prLog y no reinician el plazo.
+// - Al vencer (merge + días naturales) la tarea pasa sola a Completado.
+const PR_ELIGIBLE_STATES=['nuevo','aprobado','en_desarrollo','resolviendo_incidencias','pausa_cliente','pruebas_cliente','en_garantia'];
+const PR_AUTO_MIN_MS=10*60*1000; // revisión automática como máximo cada 10 min por proyecto
+let _prScanRunning=false;
+
+function globalWarrantyDays(){return Number(G.warrantyDays)>0?Number(G.warrantyDays):90;}
+function projWarrantyDays(proj){return Number(proj?.warrantyDays)>0?Number(proj.warrantyDays):globalWarrantyDays();}
+function warrantyEndDate(t,proj){
+  if(!t||!t.prMergedAt)return null;
+  const d=parseDate(t.prMergedAt);if(!d)return null;
+  d.setDate(d.getDate()+projWarrantyDays(proj));
+  return d;
+}
+function warrantyDaysLeft(t,proj){
+  const e=warrantyEndDate(t,proj);if(!e)return null;
+  return Math.round((norm(e)-TODAY)/86400000);
+}
+function prRepoTargets(proj){
+  return String(proj.devops.prRepos||'').split(/[;\n]+/).map(s=>s.trim()).filter(Boolean).map(s=>{
+    const i=s.indexOf('/');
+    return i>0?{project:s.slice(0,i).trim(),repo:s.slice(i+1).trim()}:{project:s,repo:''};
+  }).filter(x=>x.project);
+}
+function prConfigured(proj){return devopsConfigured(proj)&&prRepoTargets(proj).length>0;}
+function prAuthHeaders(proj){return{Authorization:'Basic '+btoa(':'+proj.devops.pat.trim())};}
+function prOrgBase(proj){return proj.devops.org.trim().replace(/\/+$/,'');}
+function prWebUrl(proj,pr){
+  return `${prOrgBase(proj)}/${encodeURIComponent(pr.project)}/_git/${encodeURIComponent(pr.repo)}/pullrequest/${pr.id}`;
+}
+function escRx(s){return String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}
+
+async function prFetchJson(proj,url){
+  const r=await fetch(url,{method:'GET',headers:prAuthHeaders(proj)});
+  if(r.status===401||r.status===403)throw new Error('PAT sin permiso Code (Read) ('+r.status+')');
+  if(r.status===404)throw new Error('Proyecto/repo no encontrado (404)');
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  return r.json();
+}
+
+// Lista PRs completados hacia la rama de entrega en todos los repos configurados
+async function fetchMergedPRs(proj){
+  const branch='refs/heads/'+String(proj.devops.prBranch||'main').trim().replace(/^refs\/heads\//,'');
+  const out=[];const seen=new Set();
+  for(const tg of prRepoTargets(proj)){
+    const base=`${prOrgBase(proj)}/${encodeURIComponent(tg.project)}/_apis/git/`+(tg.repo?`repositories/${encodeURIComponent(tg.repo)}/`:'')+'pullrequests';
+    for(let skip=0;skip<2000;skip+=100){
+      const url=`${base}?searchCriteria.status=completed&searchCriteria.targetRefName=${encodeURIComponent(branch)}&$top=100&$skip=${skip}&api-version=7.0`;
+      const data=await prFetchJson(proj,url);
+      const list=Array.isArray(data.value)?data.value:[];
+      list.forEach(p=>{
+        if(seen.has(p.pullRequestId))return;
+        if(p.mergeStatus&&p.mergeStatus!=='succeeded')return;
+        if(!p.closedDate)return;
+        seen.add(p.pullRequestId);
+        out.push({
+          id:p.pullRequestId,
+          title:p.title||'',
+          description:p.description||'',
+          sourceRef:p.sourceRefName||'',
+          mergedAt:iso(new Date(p.closedDate)),
+          repoId:p.repository?.id||'',
+          repo:p.repository?.name||tg.repo||'',
+          project:p.repository?.project?.name||tg.project
+        });
+      });
+      if(list.length<100)break;
+    }
+  }
+  return out;
+}
+
+// WIs enlazados a cada PR (cacheado por id de PR: los ids son únicos en la organización)
+async function attachPRWorkItems(proj,prs){
+  if(!proj.prCache||typeof proj.prCache!=='object')proj.prCache={};
+  const pending=prs.filter(p=>!Array.isArray(proj.prCache[p.id]));
+  for(let i=0;i<pending.length;i+=5){
+    await Promise.all(pending.slice(i,i+5).map(async p=>{
+      try{
+        const url=`${prOrgBase(proj)}/${encodeURIComponent(p.project)}/_apis/git/repositories/${encodeURIComponent(p.repoId||p.repo)}/pullRequests/${p.id}/workitems?api-version=7.0`;
+        const d=await prFetchJson(proj,url);
+        proj.prCache[p.id]=(d.value||[]).map(w=>parseInt(w.id)).filter(n=>!isNaN(n));
+      }catch(e){/* sin cache: se reintenta en la próxima revisión */}
+    }));
+  }
+  prs.forEach(p=>{p.wis=proj.prCache[p.id]||[];});
+}
+
+function prMatchesTask(pr,t){
+  if(String(t.prManual||'').trim()&&parseInt(t.prManual)===pr.id)return 'manual';
+  const wi=parseInt(t.wiId);
+  if(!isNaN(wi)&&pr.wis&&pr.wis.includes(wi))return 'wi';
+  const hay=pr.title+'\n'+pr.description+'\n'+pr.sourceRef;
+  if(t.id&&new RegExp('(^|[^A-Za-z0-9])'+escRx(t.id)+'(?![0-9A-Za-z])','i').test(hay))return 'texto';
+  if(!isNaN(wi)&&new RegExp('(^|[^A-Za-z0-9])(AB)?#'+wi+'(?![0-9])').test(hay))return 'texto';
+  return null;
+}
+
+// Aplica los PRs detectados a las tareas. Devuelve lista de cambios para el aviso.
+function applyPRsToProject(proj,prs){
+  const changes=[];
+  proj.tasks.forEach(t=>{
+    const matched=prs.map(p=>({p,how:prMatchesTask(p,t)})).filter(x=>x.how).sort((a,b)=>a.p.mergedAt.localeCompare(b.p.mergedAt)||a.p.id-b.p.id);
+    if(!matched.length)return;
+    const manual=matched.find(x=>x.how==='manual');
+    const first=manual||matched[0];
+    // Historial de PRs (incluye el que inicia la garantía)
+    t.prLog=matched.map(x=>({id:x.p.id,mergedAt:x.p.mergedAt,repo:x.p.repo,project:x.p.project,how:x.how}));
+    const startChanged=t.prId!==first.p.id;
+    if(t.prMergedAt&&!startChanged)return;
+    // Ya cerrada/descartada antes de detectar el PR: solo se registra el dato, no se cambia el estado
+    if(!PR_ELIGIBLE_STATES.includes(t.estado)){
+      if(!t.prMergedAt){
+        t.prId=first.p.id;t.prMergedAt=first.p.mergedAt;t.prRepo=first.p.repo;t.prUrl=prWebUrl(proj,first.p);
+        changes.push({t,tipo:'registrado'});
+      }
+      return;
+    }
+    const prevEstado=t.estado;
+    t.prId=first.p.id;t.prMergedAt=first.p.mergedAt;t.prRepo=first.p.repo;t.prUrl=prWebUrl(proj,first.p);
+    if(!t.eoDev)t.eoDev=first.p.mergedAt; // el merge a main es la entrega
+    if(!Array.isArray(t.cycleEvents))t.cycleEvents=[];
+    if(prevEstado!=='en_garantia'){
+      t.estado='en_garantia';
+      t.cycleEvents.push({tipo:'inicio-garantia-pr',fecha:first.p.mergedAt,pr:first.p.id});
+    }
+    changes.push({t,tipo:prevEstado==='en_garantia'?'fecha':'garantia',prev:prevEstado,pr:first.p,how:first.how});
+  });
+  return changes;
+}
+
+// Cierra las tareas cuya garantía (con PR) ya venció. Sin red; se ejecuta al abrir y tras cada revisión.
+function closeExpiredWarranties(proj){
+  const closed=[];
+  proj.tasks.forEach(t=>{
+    if(t.estado!=='en_garantia'||!t.prMergedAt)return;
+    const end=warrantyEndDate(t,proj);
+    if(!end||norm(end)>=TODAY)return;
+    if(!t.eoPlan&&t.eo)t.eoPlan=t.eo;
+    t.eoReal=iso(end);t.eo=t.eoReal;
+    t.estado='completado';
+    if(!Array.isArray(t.cycleEvents))t.cycleEvents=[];
+    t.cycleEvents.push({tipo:'fin-garantia',fecha:t.eoReal});
+    closed.push(t);
+  });
+  return closed;
+}
+
+function syncChangedStates(proj,tasks){
+  if(!proj.devops.autoSync||!devopsConfigured(proj))return;
+  tasks.forEach(t=>{if(t.wiId)syncWIState(t.id,t.estado,proj);});
+}
+
+function closeExpiredWarrantiesAll(){
+  if(_safeMode)return;
+  let total=0;
+  G.projects.forEach(p=>{
+    const closed=closeExpiredWarranties(p);
+    if(closed.length){total+=closed.length;syncChangedStates(p,closed);}
+  });
+  if(total){
+    saveState();render();
+    autoBackupState(`${total} garantía(s) vencida(s) → completado`);
+    showToast(`🛡 ${total} tarea(s) cerradas: garantía vencida`,'success');
+  }
+}
+
+async function checkPRWarranties(projArg,{silent=false}={}){
+  const proj=projArg||activeProject();
+  if(_safeMode)return;
+  if(!prConfigured(proj)){if(!silent)showToast('Configura DevOps y los repos de PR (Proyecto o Proyecto/Repo)','error');return;}
+  if(_prScanRunning){if(!silent)showToast('Ya hay una revisión de PRs en curso','error');return;}
+  _prScanRunning=true;
+  const btn=document.getElementById('btn-check-prs');
+  if(btn){btn.disabled=true;btn.textContent='Revisando PRs...';}
+  try{
+    const prs=await fetchMergedPRs(proj);
+    await attachPRWorkItems(proj,prs);
+    const changes=applyPRsToProject(proj,prs);
+    const closed=closeExpiredWarranties(proj);
+    proj.devops.prLastCheck=new Date().toISOString();
+    saveState();
+    const moved=changes.filter(c=>c.tipo==='garantia').map(c=>c.t);
+    syncChangedStates(proj,[...new Set([...moved,...closed])]);
+    render();
+    if(changes.length||closed.length){
+      autoBackupState(`PRs ${proj.name}: ${changes.length} cambio(s), ${closed.length} cierre(s)`);
+      const det=[
+        ...changes.map(c=>c.tipo==='garantia'?`${c.t.id} → En Garantía (PR #${c.pr.id}, ${fmt(parseDate(c.pr.mergedAt))})`
+          :c.tipo==='fecha'?`${c.t.id}: inicio de garantía = PR #${c.pr.id} (${fmt(parseDate(c.pr.mergedAt))})`
+          :`${c.t.id}: PR #${c.t.prId} registrado (estado ${c.t.estado} sin cambios)`),
+        ...closed.map(t=>`${t.id} → Completado (garantía vencida ${fmt(parseDate(t.eoReal))})`)
+      ];
+      showModal(`🛡 Garantías — ${proj.name}`,'<ul style="font-size:13px;padding-left:18px;line-height:1.6;">'+det.map(x=>'<li>'+x.replace(/</g,'&lt;')+'</li>').join('')+'</ul>',()=>{});
+    }else if(!silent){
+      showToast(`✓ ${prs.length} PR(s) merged a ${proj.devops.prBranch||'main'} revisados — sin cambios`,'success');
+    }
+  }catch(err){
+    if(!silent)showToast('✕ PRs: '+err.message,'error');
+    else console.warn('[PR garantía]',proj.name,err);
+  }finally{
+    _prScanRunning=false;
+    const b=document.getElementById('btn-check-prs');if(b){b.disabled=false;b.textContent='🔄 Revisar PRs';}
+  }
+}
+
+async function autoCheckPRWarranties(){
+  for(const p of G.projects){
+    if(!prConfigured(p))continue;
+    const last=p.devops.prLastCheck?Date.parse(p.devops.prLastCheck):0;
+    if(Date.now()-last<PR_AUTO_MIN_MS)continue;
+    await checkPRWarranties(p,{silent:true});
+  }
+}
+
+function setGlobalWarrantyDays(){
+  const v=prompt('Días naturales de garantía (global, desde el merge del PR).\nCada proyecto puede sobrescribirlo en su panel Azure DevOps.',String(globalWarrantyDays()));
+  if(v===null)return;
+  const n=parseInt(v);
+  if(!(n>0)){showToast('Introduce un número de días mayor que 0','error');return;}
+  G.warrantyDays=n;saveState();renderSidebar();render();
+  showToast(`🛡 Garantía global: ${n} días`,'success');
+  closeExpiredWarrantiesAll();
+}
+
+function setTaskManualPR(taskId){
+  const proj=activeProject();
+  const t=proj.tasks.find(x=>x.id===taskId);if(!t)return;
+  const v=prompt(`Nº de PR que inicia la garantía de ${taskId} (vacío = detección automática):`,t.prManual||'');
+  if(v===null)return;
+  const n=String(v).replace(/[^0-9]/g,'');
+  t.prManual=n;
+  // Forzar recálculo del inicio en la próxima revisión
+  if(PR_ELIGIBLE_STATES.includes(t.estado)){t.prId=null;t.prMergedAt=null;t.prUrl=null;t.prRepo=null;}
+  saveState();render();
+  if(prConfigured(proj))checkPRWarranties(proj);
+}
+
+function warrantyBadgeHtml(t,proj){
+  if(t.prMergedAt){
+    const end=warrantyEndDate(t,proj);
+    const left=warrantyDaysLeft(t,proj);
+    const prTxt=t.prUrl?`<a href="${t.prUrl}" target="_blank" style="color:inherit">PR #${t.prId}</a>`:`PR #${t.prId}`;
+    const tip=`Merge ${fmt(parseDate(t.prMergedAt))} + ${projWarrantyDays(proj)} días`+(t.prLog&&t.prLog.length>1?` · ${t.prLog.length-1} PR(s) posteriores: `+t.prLog.slice(1).map(x=>'#'+x.id+' '+x.mergedAt).join(', '):'');
+    const active=t.estado==='en_garantia'&&left!==null&&left>=0;
+    const bg=active?'#E3F6EE':'#f1efe8',col=active?'#176B4D':'#5f5e5a';
+    const txt=active?`hasta ${fmt(end)} · ${left}d`:`fin ${fmt(end)}`;
+    return `<div style="font-size:9px;color:${col};background:${bg};border-radius:3px;padding:1px 3px;margin-top:2px;text-align:center;cursor:help;" title="${tip.replace(/"/g,'&quot;')}">🛡 ${prTxt} · ${txt} <span style="cursor:pointer" onclick="setTaskManualPR('${t.id}')" title="Fijar PR manualmente">✎</span></div>`;
+  }
+  if(t.estado==='en_garantia'){
+    return `<div style="font-size:9px;color:#9a5b00;background:#fdf6e9;border-radius:3px;padding:1px 3px;margin-top:2px;text-align:center;cursor:pointer;" title="No se ha detectado un PR merged a la rama de entrega. Clic para fijar el nº de PR." onclick="setTaskManualPR('${t.id}')">🛡 sin PR merged${t.prManual?' (#'+t.prManual+' pendiente)':''} ✎</div>`;
+  }
+  return '';
 }
 
 async function manualSyncWI(taskId){
@@ -4498,6 +4822,11 @@ if(_dataLossDetected){
   },100);
 }
 setTimeout(initPanels,50);
+// Garantías: cerrar vencidas (sin red) y revisar PRs merged en DevOps (con red, máx. cada 10 min)
+setTimeout(()=>{
+  try{closeExpiredWarrantiesAll();}catch(e){console.warn('[garantía] cierre vencidas',e);}
+  autoCheckPRWarranties().catch(e=>console.warn('[garantía] PRs',e));
+},800);
 window.addEventListener('resize',()=>{
   if(!viewingGlobalDevs)requestAnimationFrame(()=>applyRealBarPositions());
 });
