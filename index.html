@@ -123,8 +123,12 @@ header{background:#fff;border-bottom:0.5px solid #d3d1c7;padding:10px 20px;displ
 .legend-item{display:flex;align-items:center;gap:5px;}
 
 /* ── Gantt table ── */
-.left-scroll-wrap{overflow-x:auto;border:0.5px solid #d3d1c7;border-radius:10px;background:#fff;}
-.gantt-table-split{border-collapse:collapse;font-size:12px;width:max-content;color:#1a1a18;}
+.left-scroll-wrap{overflow:auto;max-height:calc(100vh - 84px);border:0.5px solid #d3d1c7;border-radius:10px;background:#fff;}
+/* Cabecera fija: títulos + filtros + calendario quedan arriba al desplazar la tabla (scroll propio del contenedor) */
+.gantt-table-split thead th{position:sticky;top:0;z-index:4;} /* separate (no collapse): con collapse Chrome deja ver filas por debajo de las celdas fijas */
+.gantt-table-split thead tr:nth-child(2) th{top:var(--hdr1,30px);}
+.gantt-table-split thead th.sk,.gantt-table-split thead th.sk-last{z-index:6;}
+.gantt-table-split{border-collapse:separate;border-spacing:0;font-size:12px;width:max-content;color:#1a1a18;}
 .gantt-table-split th,.gantt-table-split td{padding:3px 6px;border-right:0.5px solid #d3d1c7;border-bottom:0.5px solid #d3d1c7;vertical-align:middle;white-space:nowrap;font-weight:600;color:#1a1a18;}
 .gantt-table-split th{background:#f1efe8;color:#1a1a18;font-weight:700;font-size:11px;}
 .col-resize-handle:hover{background:linear-gradient(to right,transparent 0%,transparent 40%,#378ADD 40%,#378ADD 60%,transparent 60%);}
@@ -151,7 +155,7 @@ header{background:#fff;border-bottom:0.5px solid #d3d1c7;padding:10px 20px;displ
 .gantt-table-split tr:nth-child(even) td.sk{background:#fafaf8;}
 .gantt-table-split .total-row td.sk{background:#f1efe8!important;}
 .gantt-table-split .add-row td.sk{background:#fff!important;}
-.gantt-table-split tr.row-completado td.sk{opacity:.85;}
+.gantt-table-split tr.row-completado td.sk{opacity:1;color:#5f5e5a;} /* opaca: es columna fija y no debe transparentar lo que pasa por debajo */
 .gantt-table-split th.sk-last,.gantt-table-split td.sk-last{position:sticky;z-index:2;background:#fff;box-shadow:3px 0 6px -1px rgba(0,0,0,0.12);}
 .gantt-table-split th.sk-last{background:#f1efe8;z-index:3;}
 .gantt-table-split tr:nth-child(even) td.sk-last{background:#fafaf8;}
@@ -2260,7 +2264,7 @@ function render(){
   const _prevScroll=(()=>{
     const w=document.querySelector('.left-scroll-wrap');
     const c=document.getElementById('content-area');
-    return {sx:w?w.scrollLeft:0, sy:c?c.scrollTop:0, focusedTaskId:document.activeElement?.closest('tr')?.querySelector('input[value^="AXO"], input[value^="AP-"]')?.value||null, focusedField:document.activeElement?.getAttribute('onchange')||null};
+    return {sx:w?w.scrollLeft:0, sty:w?w.scrollTop:0, sy:c?c.scrollTop:0, focusedTaskId:document.activeElement?.closest('tr')?.querySelector('input[value^="AXO"], input[value^="AP-"]')?.value||null, focusedField:document.activeElement?.getAttribute('onchange')||null};
   })();
   try{
   const proj=activeProject();
@@ -2863,7 +2867,13 @@ function render(){
   // Restaurar scroll horizontal/vertical
   requestAnimationFrame(()=>{
     const w=document.querySelector('.left-scroll-wrap');
-    if(w&&_prevScroll.sx)w.scrollLeft=_prevScroll.sx;
+    if(w){
+      // Altura de la 1ª fila de cabecera → offset de la fila de filtros fija
+      const r1=w.querySelector('thead tr:first-child');
+      if(r1)w.querySelector('table.gantt-table-split')?.style.setProperty('--hdr1',r1.getBoundingClientRect().height+'px');
+      if(_prevScroll.sx)w.scrollLeft=_prevScroll.sx;
+      if(_prevScroll.sty)w.scrollTop=_prevScroll.sty;
+    }
     const c=document.getElementById('content-area');
     if(c&&_prevScroll.sy)c.scrollTop=_prevScroll.sy;
   });
