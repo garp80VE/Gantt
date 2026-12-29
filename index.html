@@ -2866,6 +2866,7 @@ function render(){
   requestAnimationFrame(attachColResizers);
   // Restaurar scroll horizontal/vertical
   requestAnimationFrame(()=>{
+    fitTableHeight();
     const w=document.querySelector('.left-scroll-wrap');
     if(w){
       // Altura de la 1ª fila de cabecera → offset de la fila de filtros fija
@@ -4256,6 +4257,17 @@ function applyPickedStates(){
 // ═══════════════════════════════════════════════════════════════
 // PANEL TOGGLE
 // ═══════════════════════════════════════════════════════════════
+// Ajusta la tabla al espacio libre bajo los paneles: sin barra exterior y con la barra horizontal al pie de la ventana.
+// Si los paneles abiertos ocupan casi toda la pantalla, la tabla conserva un mínimo y entonces sí aparece la barra exterior.
+function fitTableHeight(){
+  const w=document.querySelector('.left-scroll-wrap'),c=document.getElementById('content-area');
+  if(!w||!c)return;
+  const padB=parseFloat(getComputedStyle(c).paddingBottom)||0;
+  const top=w.getBoundingClientRect().top-c.getBoundingClientRect().top+c.scrollTop;
+  const avail=Math.floor(c.clientHeight-top-padB-1);
+  w.style.maxHeight=Math.max(280,avail)+'px';
+}
+window.addEventListener('resize',()=>requestAnimationFrame(fitTableHeight));
 function togglePanel(id){
   const body=document.getElementById(id);if(!body)return;
   const isCollapsed=body.classList.contains('collapsed');
@@ -4263,6 +4275,7 @@ function togglePanel(id){
   const btn=document.querySelector(`[data-panel="${id}"]`);
   if(btn)btn.textContent=isCollapsed?'▲ Ocultar':'▼ Mostrar';
   try{localStorage.setItem('panel_'+id,isCollapsed?'open':'closed');}catch(e){}
+  requestAnimationFrame(fitTableHeight);setTimeout(fitTableHeight,320);
 }
 function initPanels(){
   ['devops-body','devmgr-body'].forEach(id=>{
@@ -4276,6 +4289,7 @@ function initPanels(){
       if(!saved)localStorage.setItem('panel_'+id,'closed');
     }catch(e){}
   });
+  requestAnimationFrame(fitTableHeight);
 }
 
 // ═══════════════════════════════════════════════════════════════
