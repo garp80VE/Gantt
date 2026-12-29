@@ -188,6 +188,7 @@ select.cs{font-size:12px;padding:2px 3px;border-radius:3px;border:0.5px solid #b
 .estado-pruebas_cliente{background:#E8E3FF;color:#4A3B8F;}
 .estado-en_garantia{background:#E3F6EE;color:#176B4D;}
 .estado-completado{background:#9fe1cb;color:#085041;}
+.estado-cerrado{background:#d3d1c7;color:#2c2c2a;}
 .estado-descartado_cliente{background:#e8e5df;color:#5f0a0a;text-decoration:line-through;}
 
 
@@ -373,7 +374,8 @@ const MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','di
 const DW=14;
 const DAY_PX=15; // visual day width aligned with rendered gantt cells
 
-const DEF_DEVOPS={org:'',project:'',pat:'',autoSync:true,wiType:'Issue',areaPath:'',iterationPath:'',stNuevo:'New',stAprobado:'Approved',stEnDesarrollo:'Doing',stResolviendoIncidencias:'Resolving Issues',stPausaCliente:'On Hold',stPruebasCliente:'Client Testing',stCompletado:'Done',stEnGarantia:'Warranty',stDescartadoCliente:'Cancelled'};
+function isDoneE(e){return e==='completado'||e==='cerrado';} // Completado o Cerrado (garantía vencida)
+const DEF_DEVOPS={org:'',project:'',pat:'',autoSync:true,wiType:'Issue',areaPath:'',iterationPath:'',stNuevo:'New',stAprobado:'Approved',stEnDesarrollo:'Doing',stResolviendoIncidencias:'Resolving Issues',stPausaCliente:'On Hold',stPruebasCliente:'Client Testing',stCompletado:'Done',stCerrado:'Closed',stEnGarantia:'Warranty',stDescartadoCliente:'Cancelled'};
 const DEF_PROJECT={id:'',name:'Proyecto',color:'#378ADD',globalStart:'2026-03-20',hpd:8,devops:{...DEF_DEVOPS},filters:{estado:[],id:[],name:[],dev:[]},devs:[],tasks:[]};
 
 // ═══════════════════════════════════════════════════════════════
@@ -406,6 +408,7 @@ function sanitizeProject(p,i){
     if(!p.devops.stPausaCliente)p.devops.stPausaCliente='On Hold';
     if(!p.devops.stPruebasCliente)p.devops.stPruebasCliente='Client Testing';
     if(!p.devops.stCompletado)p.devops.stCompletado='Done';
+    if(!p.devops.stCerrado)p.devops.stCerrado='Closed';
     if(!p.devops.stEnGarantia)p.devops.stEnGarantia='Warranty';
     if(!p.devops.stDescartadoCliente)p.devops.stDescartadoCliente='Cancelled';
     if(!p.devops.wiType)p.devops.wiType='Issue';
@@ -470,7 +473,7 @@ function sanitizeProject(p,i){
     if(t.estado==='terminado')t.estado='completado';
     if(t.estado==='pausado')t.estado='pausa_cliente';
     if(t.estado==='pendiente')t.estado='aprobado';
-    if(t.estado==='completado'){
+    if(isDoneE(t.estado)){
       if(!t.eoPlan && t.eo)t.eoPlan=t.eo;
       if(!t.eoReal){
         t.eoReal=t.eo||t.eoPlan||null;
@@ -769,7 +772,7 @@ function calcTaskRealUsage(task,proj){
   const zero={hoursReal:0,daysReal:0,hoursCalendar:0,delayHours:0,testDaysHours:0,hoursAvailable:0,devUsed:0,testUsed:0,garUsed:0,devRemaining:0,testRemaining:0,garRemaining:0,availPct:100,startDate:null,endDate:null,committed:0,reworkHours:0,mode:'none',eoDev:null,eoReal:null};
   if(!task)return zero;
   const hasEoDev=!!task.eoDev;
-  const isDone=task.estado==='completado';
+  const isDone=isDoneE(task.estado);
   // Calcular si: (a) tiene eoDev (entregada), o (b) está completada (con eoReal aunque sin eoDev)
   if(!hasEoDev&&!isDone)return zero;
 
@@ -838,9 +841,9 @@ function calcTaskRealUsage(task,proj){
 
 function calcDevRealUsage(devId,proj){
   const tasks=(proj.tasks||[]).filter(t=>t.pdi===devId);
-  const handedOffStates=['pruebas_cliente','completado','en_garantia'];
+  const handedOffStates=['pruebas_cliente','completado','cerrado','en_garantia'];
   const delivered=tasks.filter(t=>handedOffStates.includes(t.estado)||t.eoDev);
-  const done=tasks.filter(t=>t.estado==='completado');
+  const done=tasks.filter(t=>isDoneE(t.estado));
   const committedAll=tasks.reduce((s,t)=>s+taskBaseHours(t),0);
   const committedDelivered=delivered.reduce((s,t)=>s+taskBaseHours(t),0);
   const committedDone=done.reduce((s,t)=>s+taskBaseHours(t),0);
@@ -878,7 +881,7 @@ function calcDevRealUsage(devId,proj){
 function calcProjectRealUsage(proj){
   const tasks=proj.tasks||[];
   const totalEstimated=tasks.reduce((s,t)=>s+taskCountableHours(t),0);
-  const doneTasks=tasks.filter(t=>t.estado==='completado');
+  const doneTasks=tasks.filter(t=>isDoneE(t.estado));
   const usageList=doneTasks.map(t=>calcTaskRealUsage(t,proj));
 
   const hoursReal=usageList.reduce((s,u)=>s+u.hoursReal,0);
@@ -966,7 +969,7 @@ function calcTaskConsumedSummary(task,proj){
 }
 function gc(pi){return PAL[pi%PAL.length];}
 function dByI(id,proj){return (proj.devs||[]).find(d=>d.id===id)||G.globalDevs.find(d=>d.id===id);}
-function locked(t){return t.estado==='completado'||t.estado==='en_desarrollo'||t.estado==='resolviendo_incidencias'||t.estado==='pausa_cliente'||t.estado==='pruebas_cliente'||t.estado==='en_garantia'||t.estado==='descartado_cliente';}
+function locked(t){return isDoneE(t.estado)||t.estado==='en_desarrollo'||t.estado==='resolviendo_incidencias'||t.estado==='pausa_cliente'||t.estado==='pruebas_cliente'||t.estado==='en_garantia'||t.estado==='descartado_cliente';}
 function canSo(t){return t.estado==='nuevo'||t.estado==='aprobado'||t.estado==='en_desarrollo'||t.estado==='resolviendo_incidencias'||t.estado==='pausa_cliente'||t.estado==='pruebas_cliente'||t.estado==='en_garantia'||t.estado==='descartado_cliente';}
 function calDays(a,b){const d=[];let x=new Date(a);while(x<=b){d.push(new Date(x));x.setDate(x.getDate()+1);}return d;}
 function mSpans(days){const s=[];let c=null;days.forEach(d=>{const k=d.getFullYear()*100+d.getMonth();if(!c||c.k!==k){c={k,label:MES[d.getMonth()]+' '+d.getFullYear(),n:0};s.push(c);}c.n++;});return s;}
@@ -1031,7 +1034,7 @@ function allDevs(proj){
 
 function sortedTasks(proj){
   if(!proj.tasks||proj.tasks.length===0)return[];
-  const done   =proj.tasks.filter(t=>t.estado==='completado').sort((a,b)=>a.pri-b.pri);
+  const done   =proj.tasks.filter(t=>isDoneE(t.estado)).sort((a,b)=>a.pri-b.pri);
   const active =proj.tasks.filter(t=>t.estado==='en_desarrollo').sort((a,b)=>a.pri-b.pri);
   const fixing =proj.tasks.filter(t=>t.estado==='resolviendo_incidencias').sort((a,b)=>a.pri-b.pri);
   const paused =proj.tasks.filter(t=>t.estado==='pausa_cliente').sort((a,b)=>a.pri-b.pri);
@@ -1093,7 +1096,7 @@ function sched(proj){
       if(otherP.id===proj.id)return;
       (otherP.tasks||[]).forEach(ot=>{
         if(ot.pdi!==d.id)return;
-        if(ot.estado==='completado'||ot.estado==='nuevo'||ot.estado==='aprobado')return;
+        if(isDoneE(ot.estado)||ot.estado==='nuevo'||ot.estado==='aprobado')return;
         if(!ot.eo)return;
         const freeFrom=nextWD(parseDate(ot.eo));
         if(freeFrom>df[d.id])df[d.id]=new Date(freeFrom);
@@ -1143,7 +1146,7 @@ function sched(proj){
   const fm={};
 
   function daysNeeded(t){
-    if(t.estado==='completado'){
+    if(isDoneE(t.estado)){
       const endIso=t.eoReal||t.eo||t.eoPlan;
       if(t.so&&endIso){
         const s=parseDate(t.so),e=parseDate(endIso);
@@ -1215,10 +1218,10 @@ function sched(proj){
     const dn=daysNeeded(t);
 
     // ── LOCKED / HISTORICAL TASKS ─────────────────────────────────────
-    if(t.estado==='completado'||t.estado==='en_desarrollo'||t.estado==='resolviendo_incidencias'||t.estado==='pausa_cliente'||t.estado==='pruebas_cliente'||t.estado==='en_garantia'||t.estado==='descartado_cliente'){
+    if(isDoneE(t.estado)||t.estado==='en_desarrollo'||t.estado==='resolviendo_incidencias'||t.estado==='pausa_cliente'||t.estado==='pruebas_cliente'||t.estado==='en_garantia'||t.estado==='descartado_cliente'){
       const adev=dByI(t.pdi,proj)||devs[0];
       const fs=t.so?parseDate(t.so):nxWD(new Date(df[adev.id]>depEnd?df[adev.id]:depEnd));
-      const fe = (t.estado==='completado'||t.estado==='descartado_cliente')
+      const fe = (isDoneE(t.estado)||t.estado==='descartado_cliente')
         ? parseDate(t.eoReal||t.eo||t.eoPlan||iso(fs))
         : (t.eo ? parseDate(t.eo) : addWD(fs,dn));
 
@@ -1336,7 +1339,7 @@ function getDevSchedule(devId){
     (p.tasks||[]).forEach(t=>{
       if(t.pdi!==devId)return;
       const startStr=t.so;
-      const endStr=t.estado==='completado'?(t.eoReal||t.eo||t.eoPlan):(t.eo||t.eoPlan);
+      const endStr=isDoneE(t.estado)?(t.eoReal||t.eo||t.eoPlan):(t.eo||t.eoPlan);
       if(!startStr||!endStr)return;
       events.push({
         projectId:p.id,
@@ -1361,7 +1364,7 @@ function getDevNextFree(devId,fromDate){
   // Primer día hábil libre del dev considerando todos los proyectos
   const from=norm(fromDate||TODAY);
   const schedule=getDevSchedule(devId);
-  const active=schedule.filter(e=>e.estado!=='completado'&&e.endDate>=from);
+  const active=schedule.filter(e=>!isDoneE(e.estado)&&e.endDate>=from);
   if(!active.length)return nxWD(from);
   let latest=from;
   active.forEach(e=>{if(e.endDate>latest)latest=e.endDate;});
@@ -1375,7 +1378,7 @@ function getDevConflicts(devId,startDate,endDate,excludeKey){
   return getDevSchedule(devId).filter(ev=>{
     const key=ev.projectId+':'+ev.taskId;
     if(excludeKey&&key===excludeKey)return false;
-    if(ev.estado==='completado')return false;
+    if(isDoneE(ev.estado))return false;
     return ev.startDate<=e&&ev.endDate>=s;
   });
 }
@@ -1387,7 +1390,7 @@ function crossProjectLoad(){
   G.projects.forEach(proj=>{
     const{sch}=sched(proj);
     sch.forEach(t=>{
-      if(t.estado==='completado'||t.estado==='pausa_cliente'||t.estado==='pruebas_cliente')return;
+      if(isDoneE(t.estado)||t.estado==='pausa_cliente'||t.estado==='pruebas_cliente')return;
       const devId=t.adev&&t.adev.id;
       if(loads[devId]){
         loads[devId].hours+=taskCountableHours(t);
@@ -1405,7 +1408,7 @@ function projectLoad(proj){
   (proj.devs||[]).forEach(d=>{loads[d.id]=0;});
   const{sch}=sched(proj);
   sch.forEach(t=>{
-    if(t.estado==='completado'||t.estado==='pausa_cliente'||t.estado==='pruebas_cliente')return;
+    if(isDoneE(t.estado)||t.estado==='pausa_cliente'||t.estado==='pruebas_cliente')return;
     const devId=t.adev&&t.adev.id;
     if(devId&&loads[devId]!==undefined) loads[devId]+=taskCountableHours(t);
   });
@@ -1425,6 +1428,7 @@ function getEstadoWI(estado,proj){
   if(estado==='pausa_cliente') return d.stPausaCliente||'On Hold';
   if(estado==='pruebas_cliente') return d.stPruebasCliente||'Client Testing';
   if(estado==='completado') return d.stCompletado||d.stTerminado||'Done';
+  if(estado==='cerrado') return d.stCerrado||'Closed';
   if(estado==='en_garantia') return d.stEnGarantia||'Warranty';
   if(estado==='terminado') return d.stCompletado||d.stTerminado||'Done';
   return d.stNuevo||'New';
@@ -1685,7 +1689,7 @@ function renderTeamLoadView(){
   devSchedules.forEach(({dev,events})=>{
     const col=gc(dev.pi||0);
     const nextFree=getDevNextFree(dev.id,TODAY);
-    const active=events.filter(e=>e.estado!=='completado'&&e.endDate>=norm(TODAY)).length;
+    const active=events.filter(e=>!isDoneE(e.estado)&&e.endDate>=norm(TODAY)).length;
     const nextFreeColor=norm(nextFree)<=norm(TODAY)?'#176B4D':'#0c447c';
 
     h+=`<tr>
@@ -1711,7 +1715,7 @@ function renderTeamLoadView(){
       if(laneIdx===-1){laneIdx=lanes.length;lanes.push(0);}
       lanes[laneIdx]=left+width;
       const top=2+laneIdx*15;
-      const isDone=ev.estado==='completado';
+      const isDone=isDoneE(ev.estado);
       const op=isDone?0.5:1;
       const tip=`${ev.projectName} · ${ev.taskId}: ${ev.taskName}\n${ev.estado} · ${ev.hours}h · ${fmt(ev.startDate)} → ${fmt(ev.endDate)}`;
       h+=`<div style="position:absolute;left:${left}px;top:${top}px;width:${width}px;height:13px;background:${ev.projectColor};border:0.5px solid rgba(0,0,0,0.15);border-radius:2px;opacity:${op};font-size:8px;color:#fff;padding:0 3px;overflow:hidden;white-space:nowrap;cursor:pointer;text-shadow:0 1px 1px rgba(0,0,0,0.4);" title="${tip.replace(/"/g,'&quot;')}">${ev.taskId}</div>`;
@@ -2019,7 +2023,7 @@ function filterButtonLabel(field,proj){
   if(vals.length===1){
     const v=vals[0];
     const label=field==='estado'
-      ? ({nuevo:'Nuevo',aprobado:'Aprobado',en_desarrollo:'En desarrollo',resolviendo_incidencias:'Resolviendo incidencias',pausa_cliente:'Pausado',pruebas_cliente:'Probando',completado:'Completado',en_garantia:'En Garantía',descartado_cliente:'Descartado por cliente'}[v]||v)
+      ? ({nuevo:'Nuevo',aprobado:'Aprobado',en_desarrollo:'En desarrollo',resolviendo_incidencias:'Resolviendo incidencias',pausa_cliente:'Pausado',pruebas_cliente:'Probando',completado:'Completado',cerrado:'Cerrado',en_garantia:'En Garantía',descartado_cliente:'Descartado por cliente'}[v]||v)
       : v;
     return label+' ▾';
   }
@@ -2043,7 +2047,7 @@ function renderFilterPopupBody(field,proj){
   const options=getFilterOptions(field,proj,sch);
   const selected=getFilterValues(proj,field);
   const allMode=selected.length===0;
-  const estadoMap={nuevo:'Nuevo',aprobado:'Aprobado',en_desarrollo:'En desarrollo',resolviendo_incidencias:'Resolviendo incidencias',pausa_cliente:'Pausado',pruebas_cliente:'Probando',completado:'Completado',en_garantia:'En Garantía',descartado_cliente:'Descartado por cliente'};
+  const estadoMap={nuevo:'Nuevo',aprobado:'Aprobado',en_desarrollo:'En desarrollo',resolviendo_incidencias:'Resolviendo incidencias',pausa_cliente:'Pausado',pruebas_cliente:'Probando',completado:'Completado',cerrado:'Cerrado',en_garantia:'En Garantía',descartado_cliente:'Descartado por cliente'};
   const searchRaw=_filterSearch[field]||'';
   const terms=searchRaw.toLowerCase().split(/[\s,]+/).map(s=>s.trim()).filter(Boolean);
 
@@ -2286,10 +2290,10 @@ function render(){
   const cd=calDays(minD,pad),ms=mSpans(cd),tcp=cd.length*DAY_PX,tpx=pxL(TODAY,minD);
   const backlogH=proj.tasks.filter(t=>t.estado==='nuevo').reduce((s,t)=>s+taskCountableHours(t),0);
   const committedH=proj.tasks.filter(t=>t.estado!=='nuevo').reduce((s,t)=>s+taskCountableHours(t),0);
-  const completedCommittedH=proj.tasks.filter(t=>t.estado==='completado').reduce((s,t)=>s+taskCountableHours(t),0);
+  const completedCommittedH=proj.tasks.filter(t=>isDoneE(t.estado)).reduce((s,t)=>s+taskCountableHours(t),0);
   const remainingCommittedH=Math.max(0,committedH-completedCommittedH);
   const tH=committedH,tW=Math.ceil(wdB(minD,maxD)/5);
-  const aS=sch.filter(t=>t.estado!=='completado'&&t.estado!=='pausa_cliente'&&t.estado!=='pruebas_cliente');
+  const aS=sch.filter(t=>!isDoneE(t.estado)&&t.estado!=='pausa_cliente'&&t.estado!=='pruebas_cliente');
   const realUsage=calcProjectRealUsage(proj);
   const devs=allDevs(proj);
   const aD=devs.filter(d=>d.active!==false);
@@ -2308,7 +2312,7 @@ function render(){
   const dt2={};devs.forEach(d=>dt2[d.id]=[]);
   sch.forEach(t=>{if(t.adev&&dt2[t.adev.id]!==undefined)dt2[t.adev.id].push(t);});
   devs.forEach(dev=>{
-    const dt=dt2[dev.id].filter(t=>t.estado!=='completado').sort((a,b)=>norm(a.start)-norm(b.start));
+    const dt=dt2[dev.id].filter(t=>!isDoneE(t.estado)).sort((a,b)=>norm(a.start)-norm(b.start));
     for(let i=0;i<dt.length-1;i++){
       // Overlap: task i ends AFTER task i+1 starts (both inclusive end dates)
       // With Opción A: end=last workday, start=first workday
@@ -2320,7 +2324,7 @@ function render(){
       }
     }
     const isActive=aD.find(d=>d.id===dev.id);
-    if(isActive&&!sch.filter(t=>t.estado!=='completado').some(t=>t.adev?.id===dev.id))W.push({type:'warning',msg:`${dev.name} no tiene ningún desarrollo asignado.`});
+    if(isActive&&!sch.filter(t=>!isDoneE(t.estado)).some(t=>t.adev?.id===dev.id))W.push({type:'warning',msg:`${dev.name} no tiene ningún desarrollo asignado.`});
     // Cross-project overload
     const l=loads[dev.id];
     if(l&&l.hours>160&&l.projects.length>1){
@@ -2331,6 +2335,8 @@ function render(){
 
   {
     const _noPr=proj.tasks.filter(t=>t.estado==='en_garantia'&&!t.prMergedAt);
+    const _doneNoPr=prConfigured(proj)?proj.tasks.filter(t=>t.estado==='completado'&&!t.prMergedAt):[];
+    if(_doneNoPr.length)W.push({type:'warning',msg:`${_doneNoPr.length} tarea(s) Completadas sin PR merged a ${proj.devops.prBranch||'main'} (cerradas a mano, garantía no demostrable): ${_doneNoPr.map(t=>t.id).join(', ')}`});
     if(_noPr.length)W.push({type:'warning',msg:`${_noPr.length} tarea(s) En Garantía sin PR merged a ${proj.devops.prBranch||'main'} detectado (${_noPr.map(t=>t.id).join(', ')}): su garantía no puede demostrarse ni cerrarse automáticamente.`});
   }
   if(W.length===0)W.push({type:'success',msg:'Sin alertas. El plan está dentro de los parámetros esperados.'});
@@ -2383,6 +2389,8 @@ function render(){
           <input id="do-st-done" style="font-size:11px;padding:2px 6px;border-radius:4px;border:0.5px solid #b4b2a9;width:100px;background:#f5f5f3;" value="${proj.devops.stCompletado||'Done'}" onblur="saveDevopsConfig()" readonly disabled>
           <span style="font-size:11px;color:#5f5e5a">En Garantía→</span>
           <input id="do-st-warranty" style="font-size:11px;padding:2px 6px;border-radius:4px;border:0.5px solid #b4b2a9;width:100px;background:#f5f5f3;" value="${proj.devops.stEnGarantia||'Warranty'}" onblur="saveDevopsConfig()" readonly disabled>
+          <span style="font-size:11px;color:#5f5e5a">Cerrado→</span>
+          <input id="do-st-closed" style="font-size:11px;padding:2px 6px;border-radius:4px;border:0.5px solid #b4b2a9;width:100px;background:#f5f5f3;" value="${proj.devops.stCerrado||'Closed'}" onblur="saveDevopsConfig()" readonly disabled>
           <span style="font-size:11px;color:#5f5e5a">Descartado→</span>
           <input id="do-st-cancelled" style="font-size:11px;padding:2px 6px;border-radius:4px;border:0.5px solid #b4b2a9;width:100px;background:#f5f5f3;" value="${proj.devops.stDescartadoCliente||'Cancelled'}" onblur="saveDevopsConfig()" readonly disabled>
           <button onclick="testConnection()" id="btn-test-conn" style="font-size:11px;padding:3px 10px;border-radius:6px;cursor:pointer;border:0.5px solid #0078d4;background:#e6f1fb;color:#0078d4;">Probar conexión</button>
@@ -2398,7 +2406,7 @@ function render(){
           <div class="devops-field"><label>&nbsp;</label><button id="btn-check-prs" onclick="checkPRWarranties()" style="font-size:11px;padding:4px 10px;border-radius:6px;cursor:pointer;border:0.5px solid #1D9E75;background:#E3F6EE;color:#176B4D;" ${prConfigured(proj)?'':'disabled title="Configura DevOps y los repos de PR"'}>🔄 Revisar PRs</button></div>
         </div>
         <div style="margin-top:6px;font-size:11px;color:#888780;">
-          Un PR <b>completado (merged)</b> hacia <b>${proj.devops.prBranch||'main'}</b> pasa la tarea a <b>En Garantía</b> desde la fecha de merge, durante <b>${projWarrantyDays(proj)} días naturales</b>${proj.warrantyDays?'':' (valor global)'}; al vencer pasa a <b>Completado</b>.
+          Un PR <b>completado (merged)</b> hacia <b>${proj.devops.prBranch||'main'}</b> pasa la tarea a <b>En Garantía</b> desde la fecha de merge, durante <b>${projWarrantyDays(proj)} días naturales</b>${proj.warrantyDays?'':' (valor global)'}; al vencer pasa a <b>Cerrado</b>. Las tareas <b>Completadas</b> con PR también se reconcilian por fecha (vigente → En Garantía, vencida → Cerrado).
           Cruce: WI enlazado al PR → código de tarea o #WI en título/descripción/rama → nº de PR manual (✎ en la tarea). El primer merge inicia el plazo; los PRs posteriores no lo reinician.
           El PAT necesita además <strong>Code — Read</strong>. Se revisa al abrir la app (máx. cada 10 min).
           ${proj.devops.prLastCheck?' Última revisión: '+new Date(proj.devops.prLastCheck).toLocaleString('es-ES')+'.':''}
@@ -2499,7 +2507,7 @@ function render(){
     <div class="sc"><div class="sc-label">Inicio</div><div class="sc-val" style="font-size:13px">${fmt(minD)}</div></div>
     <div class="sc"><div class="sc-label">Fin estimado</div><div class="sc-val" style="font-size:13px">${fmt(maxD)}</div></div>
     <div class="sc"><div class="sc-label">Duración</div><div class="sc-val">${wdB(minD,maxD)}</div><div class="sc-sub">días · ${tW} sem.</div></div>
-    <div class="sc"><div class="sc-label">Completados</div><div class="sc-val">${sch.filter(t=>t.estado==='completado').length}<span style="font-size:12px;color:#888780">/${sch.length}</span></div></div>
+    <div class="sc"><div class="sc-label">Completados</div><div class="sc-val">${sch.filter(t=>isDoneE(t.estado)).length}<span style="font-size:12px;color:#888780">/${sch.length}</span></div><div class="sc-sub">${sch.filter(t=>t.estado==='cerrado').length} cerrados</div></div>
     <div class="sc"><div class="sc-label">En desarrollo</div><div class="sc-val">${sch.filter(t=>t.estado==='en_desarrollo').length}</div></div>
     <div class="sc"><div class="sc-label" style="color:#b25500">Resolviendo</div><div class="sc-val" style="color:#b25500">${sch.filter(t=>t.estado==='resolviendo_incidencias').length}</div><div class="sc-sub">incidencias</div></div>
     <div class="sc"><div class="sc-label">Horas Backlog</div><div class="sc-val">${backlogH}</div><div class="sc-sub">estado Nuevo</div></div>
@@ -2602,7 +2610,7 @@ function render(){
 
   filteredSch.forEach(t=>{
     const col=gc(t.adev?.pi||0);
-    const bg=t.estado==='completado'?'#16A34A':col.bar,fg=t.estado==='completado'?'#ffffff':col.text;
+    const bg=t.estado==='cerrado'?'#5F5E5A':isDoneE(t.estado)?'#16A34A':col.bar,fg=isDoneE(t.estado)?'#ffffff':col.text;
 
 
     const dOptPool=(t.estado==='nuevo'||t.estado==='aprobado')?aD:devs;
@@ -2610,9 +2618,9 @@ function render(){
     const oT=proj.tasks.filter(x=>x.id!==t.id);
     const dLbl=t.deps.length===0?'ninguna':t.deps.length===1?t.deps[0]:`${t.deps.length} deps`;
     const dId=`dep-${t.id}`;
-    const sDis=t.estado==='completado',eDis=false,vDis=locked(t),devDis=locked(t);
-    const eoDisplay=t.estado==='completado'?(t.eoReal||t.eo||t.eoPlan||iso(t.end)):(t.eo||t.eoPlan||iso(t.end));
-    const hOs=(t.so||t.start)&&canSo(t),hOe=(t.estado!=='completado')&&(t.eo||t.eoPlan||t.end);
+    const sDis=isDoneE(t.estado),eDis=false,vDis=locked(t),devDis=locked(t);
+    const eoDisplay=isDoneE(t.estado)?(t.eoReal||t.eo||t.eoPlan||iso(t.end)):(t.eo||t.eoPlan||iso(t.end));
+    const hOs=(t.so||t.start)&&canSo(t),hOe=(!isDoneE(t.estado))&&(t.eo||t.eoPlan||t.end);
     const projId=proj.id;
     const devAvail=t.adev?.avail??100;
     // Si hay reapertura activa, mostramos sus días en los inputs D.Ret/D.Pru
@@ -2650,7 +2658,7 @@ function render(){
     const _hasDelivered=!!t.eoDev;
     const _showEnDes=!_hasDelivered||t.estado==='en_desarrollo';
     const _showRes=_hasDelivered||t.estado==='resolviendo_incidencias';
-    h+=`<tr class="${t.estado==='completado'?'row-completado':''}">
+    h+=`<tr class="${isDoneE(t.estado)?'row-completado':''}">
       <td class="sk" style="left:0">
         <select class="estado-select estado-${t.estado}" data-taskid="${t.id}">
           <option value="nuevo" ${t.estado==='nuevo'?'selected':''}>Nuevo</option>
@@ -2661,6 +2669,7 @@ function render(){
           <option value="pruebas_cliente" ${t.estado==='pruebas_cliente'?'selected':''}>Probando</option>
           <option value="completado" ${t.estado==='completado'?'selected':''}>Completado</option>
           <option value="en_garantia" ${t.estado==='en_garantia'?'selected':''}>En Garantía</option>
+          <option value="cerrado" ${t.estado==='cerrado'?'selected':''}>Cerrado</option>
           <option value="descartado_cliente" ${t.estado==='descartado_cliente'?'selected':''}>Descartado por cliente</option>
         </select>
       </td>
@@ -2672,7 +2681,7 @@ function render(){
       <td style="text-align:center"><input class="ce" style="width:48px;text-align:center" type="number" min="0" value="${t.garantia||0}" onchange="sfH('${t.id}','garantia',this.value)" ${vDis?'disabled':''}></td>
       <td style="text-align:center;background:#eef2fb;color:#0c447c;font-weight:600">${taskBaseHours(t)}${(()=>{
         // Mostrar real/ahorro si hay datos: completada (con eoReal) o entregada (con eoDev)
-        const hasData=t.estado==='completado'||!!t.eoDev;
+        const hasData=isDoneE(t.estado)||!!t.eoDev;
         if(!hasData)return '';
         const u=calcTaskRealUsage(t,proj);
         if(u.hoursReal===0&&u.committed===0)return '';
@@ -2708,7 +2717,7 @@ function render(){
         const reopTip=reopens.map((r,i)=>`#${i+1} ${r.startedAt}${r.closedAt?' → '+r.closedAt:' (activa)'} · ${r.horas||0}h${r.motivo?': '+r.motivo:''}`).join('\n')||'Sin reaperturas';
         const reopBadge=reopens.length>0?`<div style="font-size:9px;color:${reopActive?'#c03030':'#7a4a00'};font-weight:600;text-align:center;margin-top:2px;cursor:help;background:${reopActive?'#fdecec':'#fbf5e5'};border-radius:3px;padding:1px 3px;" title="${reopTip.replace(/"/g,'&quot;')}">⟳ ${reopens.length} reap${reopens.length===1?'':'.'} · ${reopHoras}h${reopActive?' (activa)':''}</div>`:'';
         // Dual input only for completed tasks (real close already happened)
-        if(t.estado==='completado'){
+        if(isDoneE(t.estado)){
           const devVal=t.eoDev||'';
           const realVal=t.eoReal||eoDisplay||'';
           return `<div style="display:flex;flex-direction:column;gap:2px;">
@@ -2734,12 +2743,12 @@ function render(){
         <div style="position:relative;width:${tcp}px;height:28px;">
           <div style="position:absolute;top:0;left:${tpx}px;width:2px;height:28px;background:#e24b4a;opacity:0.35;pointer-events:none;"></div>
           ${(()=>{
-            const _endForBar = t.estado==='completado'
+            const _endForBar = isDoneE(t.estado)
               ? (t.eoReal||t.eo||t.eoPlan||iso(t.end))
               : (t.eo||t.eoPlan||iso(t.end));
             const _startForBar = t.so || (t.start?iso(t.start):null);
             if(!_startForBar||!_endForBar)return '';
-            const _bc=t.estado==='completado'?'#16A34A':gc((t.adev&&t.adev.pi)||0).bar;
+            const _bc=t.estado==='cerrado'?'#5F5E5A':isDoneE(t.estado)?'#16A34A':gc((t.adev&&t.adev.pi)||0).bar;
             const _op=(t.estado==='nuevo'||t.estado==='aprobado')?'0.78':'1';
             const _delayDays=Math.max(0,parseInt(t.delayDays)||0);
             const _testDays=Math.max(0,parseInt(t.testDays)||0);
@@ -2768,7 +2777,7 @@ function render(){
             // Bar principal (ciclo original)
             let _barsHtml='<div class="gantt-range gantt-bar" data-start="'+_startForBar+'" data-end="'+_endForBar+'" style="left:0px;width:0px;opacity:'+_op+';--dev-color:'+_bc+';">'
               +_trackHtml
-              +'<span class="gantt-bar-label">'+(t.estado==='completado'?'✔ ':'')+t.id+'</span>'
+              +'<span class="gantt-bar-label">'+(isDoneE(t.estado)?'✔ ':'')+t.id+'</span>'
               +'</div>';
             // Bars adicionales por cada reapertura post-cierre
             const _reopens=Array.isArray(t.reopenLog)?t.reopenLog:[];
@@ -2896,7 +2905,7 @@ function setE(taskId,v){
     return;
   }
 
-  if(v==='completado'){
+  if(isDoneE(v)){
     const plannedEnd=t.eoPlan||t.eo||scheduledBefore?.eo||scheduledBefore?.eoPlan||(scheduledBefore?.end?iso(scheduledBefore.end):null)||null;
 
     if(plannedEnd)t.eoPlan=plannedEnd;
@@ -2905,12 +2914,12 @@ function setE(taskId,v){
     // User can override afterwards by editing the Fin field — that writes to t.eoReal in sf().
     t.eoReal = t.eoReal || iso(TODAY);
     t.eo = t.eoReal;
-    t.estado='completado';
+    t.estado=v;
   }else{
     t.estado=v;
 
     // Al salir de completado, volver a modo planificado
-    if(prev==='completado'){
+    if(isDoneE(prev)){
       t.eoReal=null;
 
       const startIso =
@@ -2991,7 +3000,7 @@ function setE(taskId,v){
 
   // ─── Tracking de Fin Dev y retrabajo ─────────────────────────────
   // 1ª vez que entra a Probando o Completado → guarda fecha de entrega del dev
-  if((v==='pruebas_cliente'||v==='completado') && !t.eoDev){
+  if((v==='pruebas_cliente'||isDoneE(v)) && !t.eoDev){
     t.eoDev = iso(TODAY);
   }
   // Sale de Probando hacia Desarrollo/Resolviendo → arranca contador de retrabajo + registra devolución
@@ -3003,14 +3012,14 @@ function setE(taskId,v){
   }
   // Regresa a Probando o pasa a Completado teniendo retrabajo pendiente → pide horas
   let pendingReworkPrompt=false;
-  if((v==='pruebas_cliente'||v==='completado') && t._reworkStart){
+  if((v==='pruebas_cliente'||isDoneE(v)) && t._reworkStart){
     pendingReworkPrompt=true;
   }
 
   // ─── Detección de REAPERTURA post-cierre ─────────────────────────
   // Si venía de completado y ahora está activa de nuevo (resolviendo/garantía/desarrollo/probando)
   let pendingReopenPrompt=false;
-  if(prev==='completado' && (v==='resolviendo_incidencias'||v==='en_garantia'||v==='en_desarrollo'||v==='pruebas_cliente')){
+  if(isDoneE(prev) && (v==='resolviendo_incidencias'||v==='en_garantia'||v==='en_desarrollo'||v==='pruebas_cliente')){
     if(!Array.isArray(t.reopenLog))t.reopenLog=[];
     // Push placeholder abierto; horas/motivo se piden en modal
     t.reopenLog.push({startedAt:iso(TODAY),motivo:'',horas:0,delayDays:0,testDays:0,closedAt:null});
@@ -3021,7 +3030,7 @@ function setE(taskId,v){
 
   // ─── Detección de CIERRE de una reapertura ───────────────────────
   // Si tiene una reapertura activa y ahora vuelve a completado
-  if(v==='completado' && Array.isArray(t.reopenLog) && t.reopenLog.length){
+  if(isDoneE(v) && Array.isArray(t.reopenLog) && t.reopenLog.length){
     const last=t.reopenLog[t.reopenLog.length-1];
     if(last&&!last.closedAt){
       last.closedAt=iso(TODAY);
@@ -3083,7 +3092,7 @@ function promptDescarteMotivo(taskId,prevEstado){
 function openReopenManager(){
   const proj=activeProject();
   const tasks=proj.tasks||[];
-  const closedTasks=tasks.filter(t=>t.estado==='completado'||(Array.isArray(t.reopenLog)&&t.reopenLog.length&&t.reopenLog.some(r=>!r.closedAt)));
+  const closedTasks=tasks.filter(t=>isDoneE(t.estado)||(Array.isArray(t.reopenLog)&&t.reopenLog.length&&t.reopenLog.some(r=>!r.closedAt)));
   if(!closedTasks.length){
     showToast('No hay tareas cerradas ni reaperturas activas en este proyecto','error');
     return;
@@ -3101,11 +3110,11 @@ function openReopenManager(){
     const log=Array.isArray(t.reopenLog)?t.reopenLog:[];
     const activa=log.find(r=>!r.closedAt);
     const cnt=log.length;
-    const estLabel={completado:'Completado',pruebas_cliente:'Probando',resolviendo_incidencias:'Resolviendo',en_garantia:'Garantía',en_desarrollo:'Desarrollo',pausa_cliente:'Pausado'}[t.estado]||t.estado;
+    const estLabel={completado:'Completado',cerrado:'Cerrado',pruebas_cliente:'Probando',resolviendo_incidencias:'Resolviendo',en_garantia:'Garantía',en_desarrollo:'Desarrollo',pausa_cliente:'Pausado'}[t.estado]||t.estado;
     let accion='';
     if(activa){
       accion=`<button class="hbtn" style="padding:3px 8px;font-size:11px;" onclick="closeReopenManually('${t.id}')">✔ Cerrar reap.</button>`;
-    }else if(t.estado==='completado'){
+    }else if(isDoneE(t.estado)){
       accion=`<button class="hbtn primary" style="padding:3px 8px;font-size:11px;" onclick="reopenTaskManually('${t.id}')">⟳ Reabrir</button>`;
     }
     body+=`<tr>
@@ -3124,7 +3133,7 @@ function reopenTaskManually(taskId){
   const proj=activeProject();
   const t=proj.tasks.find(x=>x.id===taskId);
   if(!t){showToast('Tarea no encontrada','error');return;}
-  if(t.estado!=='completado'){showToast('Solo se pueden reabrir tareas completadas','error');return;}
+  if(!isDoneE(t.estado)){showToast('Solo se pueden reabrir tareas completadas','error');return;}
   // Cerrar modal actual
   document.getElementById('modal-area').innerHTML='';
   // Crear entry de reapertura y pedir motivo
@@ -3341,7 +3350,7 @@ function bumpDelayDaysPausado(delta){
 
 function recalcTaskPlanEnd(proj,t,changedTaskId=null){
   // Recalculate and persist the planned end date used by both the Fin field and the Gantt bar.
-  if(!proj||!t||t.estado==='completado')return;
+  if(!proj||!t||isDoneE(t.estado))return;
 
   if(t.so){
     const recalculatedEnd = calcEo(
@@ -3392,7 +3401,7 @@ function sf(taskId,field,value){
       }
       t.so=iso(nxWD(parseDate(value)));
       t.eo=null;
-      if(t.estado==='completado')t.eoReal=t.so;
+      if(isDoneE(t.estado))t.eoReal=t.so;
     }
     // Check if dev is busy on this date only against tasks still in progress.
     // Finished tasks are historical and must not block manual dates.
@@ -3428,7 +3437,7 @@ function sf(taskId,field,value){
     }
   }
 
-  if(field==='eo'&&t.estado==='completado'){
+  if(field==='eo'&&isDoneE(t.estado)){
     t.eoReal=value||null;
     if(value&&t.so&&parseDate(value)<parseDate(t.so)){
       showToast('⚠ La fecha fin real no puede ser menor que la fecha inicio','error');
@@ -3455,7 +3464,7 @@ function sf(taskId,field,value){
   if(field==='total'){
     t.total=parseInt(value)||1;
     // Clear eo so sched() recalculates with new hours
-    if(t.estado!=='completado'){ t.eo=null; cascadeDevTasks(proj,t.pdi,taskId); }
+    if(!isDoneE(t.estado)){ t.eo=null; cascadeDevTasks(proj,t.pdi,taskId); }
   }
 
   if(field==='delayDays'){
@@ -3486,7 +3495,7 @@ function cascadeDevTasks(proj,devId,changedTaskId){
   // so sched() repositions them after the changed task
   if(!devId)return;
   proj.tasks.forEach(t=>{
-    if(t.id!==changedTaskId&&t.pdi===devId&&t.estado!=='completado'&&!t._manualSo){
+    if(t.id!==changedTaskId&&t.pdi===devId&&!isDoneE(t.estado)&&!t._manualSo){
       t.so=null;t.eo=null;t.eoPlan=null;
     }
   });
@@ -3505,7 +3514,7 @@ function cascadeDependentTasks(proj,changedTaskId){
         t.id!==changedTaskId &&
         Array.isArray(t.deps) &&
         t.deps.includes(parentId) &&
-        t.estado!=='completado'
+        !isDoneE(t.estado)
       ){
         if(!t._manualSo){
           t.so=null;
@@ -3617,7 +3626,7 @@ function updDevAvail(id,v){
 }
 function delDev(id){
   const proj=activeProject();
-  if(proj.tasks.some(t=>t.estado==='completado'&&t.pdi===id)){alert('Tiene tareas completadas.');return;}
+  if(proj.tasks.some(t=>isDoneE(t.estado)&&t.pdi===id)){alert('Tiene tareas completadas.');return;}
   showModal('Eliminar desarrollador','¿Eliminar este desarrollador?',()=>{
     proj.tasks.forEach(t=>{if(t.pdi===id)t.pdi=null;});
     proj.devs=proj.devs.filter(d=>d.id!==id);saveState();render();
@@ -3675,6 +3684,7 @@ function saveDevopsConfig(){
   proj.devops.stPruebasCliente=document.getElementById('do-st-clienttest')?.value.trim()||'Client Testing';
   proj.devops.stCompletado=document.getElementById('do-st-done')?.value.trim()||proj.devops.stCompletado||'Done';
   proj.devops.stEnGarantia=document.getElementById('do-st-warranty')?.value.trim()||'Warranty';
+  proj.devops.stCerrado=document.getElementById('do-st-closed')?.value.trim()||proj.devops.stCerrado||'Closed';
   proj.devops.stDescartadoCliente=document.getElementById('do-st-cancelled')?.value.trim()||'Cancelled';
   const _prRepos=document.getElementById('do-pr-repos');
   if(_prRepos)proj.devops.prRepos=_prRepos.value.trim();
@@ -3762,8 +3772,9 @@ async function syncWIState(taskId,newEstado,projArg){
 // - Cruce PR↔tarea: 1) WI enlazado al PR, 2) código de tarea / #wiId en título, descripción o rama,
 //   3) nº de PR manual en la tarea (manda sobre lo automático).
 // - Inicio = PRIMER merge; PRs posteriores quedan en t.prLog y no reinician el plazo.
-// - Al vencer (merge + días naturales) la tarea pasa sola a Completado.
-const PR_ELIGIBLE_STATES=['nuevo','aprobado','en_desarrollo','resolviendo_incidencias','pausa_cliente','pruebas_cliente','en_garantia'];
+// - Reconciliación por fechas: garantía vigente → En Garantía; vencida (merge + días naturales) → Cerrado.
+//   También revisa las Completadas/Cerradas con PR; Descartadas y reaperturas activas no se tocan.
+const PR_ACTIVE_STATES=['nuevo','aprobado','en_desarrollo','resolviendo_incidencias','pausa_cliente','pruebas_cliente'];
 const PR_AUTO_MIN_MS=10*60*1000; // revisión automática como máximo cada 10 min por proyecto
 let _prScanRunning=false;
 
@@ -3859,54 +3870,58 @@ function prMatchesTask(pr,t){
   return null;
 }
 
-// Aplica los PRs detectados a las tareas. Devuelve lista de cambios para el aviso.
+// Asigna a cada tarea su PR de inicio (manual o el primer merge). Solo datos, sin cambiar estado.
 function applyPRsToProject(proj,prs){
-  const changes=[];
+  const assigned=[];
   proj.tasks.forEach(t=>{
+    if(t.estado==='descartado_cliente')return;
     const matched=prs.map(p=>({p,how:prMatchesTask(p,t)})).filter(x=>x.how).sort((a,b)=>a.p.mergedAt.localeCompare(b.p.mergedAt)||a.p.id-b.p.id);
     if(!matched.length)return;
-    const manual=matched.find(x=>x.how==='manual');
-    const first=manual||matched[0];
+    const first=matched.find(x=>x.how==='manual')||matched[0];
     // Historial de PRs (incluye el que inicia la garantía)
     t.prLog=matched.map(x=>({id:x.p.id,mergedAt:x.p.mergedAt,repo:x.p.repo,project:x.p.project,how:x.how}));
-    const startChanged=t.prId!==first.p.id;
-    if(t.prMergedAt&&!startChanged)return;
-    // Ya cerrada/descartada antes de detectar el PR: solo se registra el dato, no se cambia el estado
-    if(!PR_ELIGIBLE_STATES.includes(t.estado)){
-      if(!t.prMergedAt){
-        t.prId=first.p.id;t.prMergedAt=first.p.mergedAt;t.prRepo=first.p.repo;t.prUrl=prWebUrl(proj,first.p);
-        changes.push({t,tipo:'registrado'});
-      }
-      return;
-    }
-    const prevEstado=t.estado;
+    if(t.prId===first.p.id&&t.prMergedAt===first.p.mergedAt)return;
     t.prId=first.p.id;t.prMergedAt=first.p.mergedAt;t.prRepo=first.p.repo;t.prUrl=prWebUrl(proj,first.p);
-    if(!t.eoDev)t.eoDev=first.p.mergedAt; // el merge a main es la entrega
-    if(!Array.isArray(t.cycleEvents))t.cycleEvents=[];
-    if(prevEstado!=='en_garantia'){
-      t.estado='en_garantia';
-      t.cycleEvents.push({tipo:'inicio-garantia-pr',fecha:first.p.mergedAt,pr:first.p.id});
-    }
-    changes.push({t,tipo:prevEstado==='en_garantia'?'fecha':'garantia',prev:prevEstado,pr:first.p,how:first.how});
+    assigned.push({t,pr:first.p,how:first.how});
   });
-  return changes;
+  return assigned;
 }
 
-// Cierra las tareas cuya garantía (con PR) ya venció. Sin red; se ejecuta al abrir y tras cada revisión.
-function closeExpiredWarranties(proj){
-  const closed=[];
-  proj.tasks.forEach(t=>{
-    if(t.estado!=='en_garantia'||!t.prMergedAt)return;
-    const end=warrantyEndDate(t,proj);
-    if(!end||norm(end)>=TODAY)return;
-    if(!t.eoPlan&&t.eo)t.eoPlan=t.eo;
-    t.eoReal=iso(end);t.eo=t.eoReal;
-    t.estado='completado';
-    if(!Array.isArray(t.cycleEvents))t.cycleEvents=[];
-    t.cycleEvents.push({tipo:'fin-garantia',fecha:t.eoReal});
-    closed.push(t);
-  });
-  return closed;
+function hasActiveReopen(t){return Array.isArray(t.reopenLog)&&t.reopenLog.some(r=>r&&!r.closedAt);}
+
+// Reconciliación por fechas para tareas con PR merged:
+//  vigente (hoy <= merge + días) → En Garantía · vencida → Cerrado (fecha real = fin de garantía).
+//  En Garantía / Completado / Cerrado se reconcilian siempre (manda la fecha del merge, no el estado manual).
+//  Estados activos solo cuando se acaba de asignar el PR (force), para no pisar una reapertura posterior.
+//  Descartadas y tareas con reapertura activa nunca se tocan. No cuenta como reapertura ni sobrescribe Fin Dev.
+function reconcileTaskWarranty(t,proj,force){
+  if(!t.prMergedAt||t.estado==='descartado_cliente'||hasActiveReopen(t))return null;
+  const always=['en_garantia','completado','cerrado'];
+  if(!always.includes(t.estado)&&!(force&&PR_ACTIVE_STATES.includes(t.estado)))return null;
+  const end=warrantyEndDate(t,proj);if(!end)return null;
+  const prev=t.estado,prevReal=t.eoReal||null;
+  const vigente=norm(end)>=TODAY;
+  if(!Array.isArray(t.cycleEvents))t.cycleEvents=[];
+  if(vigente){
+    if(prev==='en_garantia')return null;
+    if(!t.eoDev&&!isDoneE(prev))t.eoDev=t.prMergedAt; // solo tareas activas: no altera horas reales de las ya cerradas
+    if(isDoneE(prev)){if(!t.eo)t.eo=t.eoReal||t.eoPlan||null;t.eoReal=null;}
+    t.estado='en_garantia';
+    t.cycleEvents.push({tipo:'inicio-garantia-pr',fecha:t.prMergedAt,pr:t.prId});
+  }else{
+    const endIso=iso(end);
+    if(prev==='cerrado'&&t.eoReal===endIso)return null;
+    if(!t.eoDev&&!isDoneE(prev))t.eoDev=t.prMergedAt; // solo tareas activas: no altera horas reales de las ya cerradas
+    if(!t.eoPlan&&t.eo&&!isDoneE(prev))t.eoPlan=t.eo;
+    t.eoReal=endIso;t.eo=endIso;t.estado='cerrado';
+    t.cycleEvents.push({tipo:'fin-garantia',fecha:endIso,pr:t.prId});
+  }
+  return {t,from:prev,to:t.estado,prevReal};
+}
+
+function reconcileProject(proj,forceIds){
+  const f=forceIds||new Set();
+  return proj.tasks.map(t=>reconcileTaskWarranty(t,proj,f.has(t.id))).filter(Boolean);
 }
 
 function syncChangedStates(proj,tasks){
@@ -3914,19 +3929,49 @@ function syncChangedStates(proj,tasks){
   tasks.forEach(t=>{if(t.wiId)syncWIState(t.id,t.estado,proj);});
 }
 
-function closeExpiredWarrantiesAll(){
-  if(_safeMode)return;
-  let total=0;
-  G.projects.forEach(p=>{
-    const closed=closeExpiredWarranties(p);
-    if(closed.length){total+=closed.length;syncChangedStates(p,closed);}
-  });
-  if(total){
-    saveState();render();
-    autoBackupState(`${total} garantía(s) vencida(s) → completado`);
-    showToast(`🛡 ${total} tarea(s) cerradas: garantía vencida`,'success');
-  }
+// Snapshot del estado ANTERIOR a los cambios automáticos (⟲ Restaurar backup local lo recupera)
+function snapshotBefore(preJson,reason){
+  const cur=G;
+  try{G=JSON.parse(preJson);autoBackupState(reason);}catch(e){console.warn('[garantía] snapshot',e);}
+  finally{G=cur;}
 }
+
+const _ESTADO_LBL={nuevo:'Nuevo',aprobado:'Aprobado',en_desarrollo:'En desarrollo',resolviendo_incidencias:'Resolviendo',pausa_cliente:'Pausado',pruebas_cliente:'Probando',completado:'Completado',cerrado:'Cerrado',en_garantia:'En Garantía',descartado_cliente:'Descartado'};
+function warrantyReportLines(proj,assigned,changes){
+  const byId={};
+  assigned.forEach(a=>{byId[a.t.id]={t:a.t,a};});
+  changes.forEach(c=>{(byId[c.t.id]=byId[c.t.id]||{t:c.t}).c=c;});
+  return Object.values(byId).map(({t,a,c})=>{
+    const pr=`PR #${t.prId} (merge ${fmt(parseDate(t.prMergedAt))})`;
+    const end=warrantyEndDate(t,proj);
+    if(c&&c.to==='en_garantia')return `${t.id}: ${_ESTADO_LBL[c.from]||c.from} → En Garantía hasta ${fmt(end)} · ${pr}`;
+    if(c&&c.to==='cerrado'&&c.from==='cerrado')return `${t.id}: fecha de cierre ajustada a ${fmt(end)} · ${pr}`;
+    if(c&&c.to==='cerrado')return `${t.id}: ${_ESTADO_LBL[c.from]||c.from} → Cerrado (garantía vencida ${fmt(end)}) · ${pr}`;
+    return `${t.id}: ${pr} asignado (estado ${_ESTADO_LBL[t.estado]||t.estado} sin cambios)`;
+  });
+}
+function showWarrantyReport(blocks){
+  const html=blocks.map(b=>`<div style="font-weight:600;margin:8px 0 4px;">${String(b.name).replace(/</g,'&lt;')}</div><ul style="font-size:13px;padding-left:18px;line-height:1.6;margin:0;">`+b.lines.map(x=>'<li>'+x.replace(/</g,'&lt;')+'</li>').join('')+'</ul>').join('')
+    +'<p style="font-size:11px;color:#888780;margin-top:10px;">Se guardó un snapshot previo: ⟲ Restaurar backup local deshace estos cambios.</p>';
+  showModal('🛡 Garantías actualizadas',html,()=>{});
+}
+
+// Reconciliación sin red (al abrir la app y al cambiar los días de garantía)
+function reconcileAllWarranties(){
+  if(_safeMode)return;
+  const pre=JSON.stringify(G);
+  const blocks=[];
+  G.projects.forEach(p=>{
+    const ch=reconcileProject(p);
+    if(ch.length){blocks.push({name:p.name,lines:warrantyReportLines(p,[],ch)});syncChangedStates(p,ch.map(c=>c.t));}
+  });
+  if(!blocks.length)return;
+  snapshotBefore(pre,'antes de reconciliar garantías');
+  saveState();renderSidebar();render();
+  showWarrantyReport(blocks);
+}
+// Compatibilidad con llamadas anteriores
+function closeExpiredWarrantiesAll(){reconcileAllWarranties();}
 
 async function checkPRWarranties(projArg,{silent=false}={}){
   const proj=projArg||activeProject();
@@ -3939,22 +3984,16 @@ async function checkPRWarranties(projArg,{silent=false}={}){
   try{
     const prs=await fetchMergedPRs(proj);
     await attachPRWorkItems(proj,prs);
-    const changes=applyPRsToProject(proj,prs);
-    const closed=closeExpiredWarranties(proj);
+    const pre=JSON.stringify(G);
+    const assigned=applyPRsToProject(proj,prs);
+    const changes=reconcileProject(proj,new Set(assigned.map(a=>a.t.id)));
     proj.devops.prLastCheck=new Date().toISOString();
+    if(assigned.length||changes.length)snapshotBefore(pre,`antes de garantías PR ${proj.name}`);
     saveState();
-    const moved=changes.filter(c=>c.tipo==='garantia').map(c=>c.t);
-    syncChangedStates(proj,[...new Set([...moved,...closed])]);
+    syncChangedStates(proj,changes.filter(c=>c.from!==c.to).map(c=>c.t));
     render();
-    if(changes.length||closed.length){
-      autoBackupState(`PRs ${proj.name}: ${changes.length} cambio(s), ${closed.length} cierre(s)`);
-      const det=[
-        ...changes.map(c=>c.tipo==='garantia'?`${c.t.id} → En Garantía (PR #${c.pr.id}, ${fmt(parseDate(c.pr.mergedAt))})`
-          :c.tipo==='fecha'?`${c.t.id}: inicio de garantía = PR #${c.pr.id} (${fmt(parseDate(c.pr.mergedAt))})`
-          :`${c.t.id}: PR #${c.t.prId} registrado (estado ${c.t.estado} sin cambios)`),
-        ...closed.map(t=>`${t.id} → Completado (garantía vencida ${fmt(parseDate(t.eoReal))})`)
-      ];
-      showModal(`🛡 Garantías — ${proj.name}`,'<ul style="font-size:13px;padding-left:18px;line-height:1.6;">'+det.map(x=>'<li>'+x.replace(/</g,'&lt;')+'</li>').join('')+'</ul>',()=>{});
+    if(assigned.length||changes.length){
+      showWarrantyReport([{name:proj.name,lines:warrantyReportLines(proj,assigned,changes)}]);
     }else if(!silent){
       showToast(`✓ ${prs.length} PR(s) merged a ${proj.devops.prBranch||'main'} revisados — sin cambios`,'success');
     }
@@ -3994,7 +4033,7 @@ function setTaskManualPR(taskId){
   const n=String(v).replace(/[^0-9]/g,'');
   t.prManual=n;
   // Forzar recálculo del inicio en la próxima revisión
-  if(PR_ELIGIBLE_STATES.includes(t.estado)){t.prId=null;t.prMergedAt=null;t.prUrl=null;t.prRepo=null;}
+  if(t.estado!=='descartado_cliente'){t.prId=null;t.prMergedAt=null;t.prUrl=null;t.prRepo=null;}
   saveState();render();
   if(prConfigured(proj))checkPRWarranties(proj);
 }
@@ -4007,7 +4046,7 @@ function warrantyBadgeHtml(t,proj){
     const tip=`Merge ${fmt(parseDate(t.prMergedAt))} + ${projWarrantyDays(proj)} días`+(t.prLog&&t.prLog.length>1?` · ${t.prLog.length-1} PR(s) posteriores: `+t.prLog.slice(1).map(x=>'#'+x.id+' '+x.mergedAt).join(', '):'');
     const active=t.estado==='en_garantia'&&left!==null&&left>=0;
     const bg=active?'#E3F6EE':'#f1efe8',col=active?'#176B4D':'#5f5e5a';
-    const txt=active?`hasta ${fmt(end)} · ${left}d`:`fin ${fmt(end)}`;
+    const txt=active?`hasta ${fmt(end)} · ${left}d`:t.estado==='cerrado'?`cerrada ${fmt(end)}`:`fin ${fmt(end)}`;
     return `<div style="font-size:9px;color:${col};background:${bg};border-radius:3px;padding:1px 3px;margin-top:2px;text-align:center;cursor:help;" title="${tip.replace(/"/g,'&quot;')}">🛡 ${prTxt} · ${txt} <span style="cursor:pointer" onclick="setTaskManualPR('${t.id}')" title="Fijar PR manualmente">✎</span></div>`;
   }
   if(t.estado==='en_garantia'){
@@ -4097,6 +4136,7 @@ async function fetchWIStates(){
           <div style="display:flex;align-items:center;gap:8px;"><label style="font-size:12px;color:#5f5e5a;width:120px;">Probando →</label><select id="pick-clienttest" style="font-size:12px;padding:4px;border-radius:6px;border:0.5px solid #b4b2a9;flex:1">${opts}</select></div>
           <div style="display:flex;align-items:center;gap:8px;"><label style="font-size:12px;color:#5f5e5a;width:120px;">Completado →</label><select id="pick-done" style="font-size:12px;padding:4px;border-radius:6px;border:0.5px solid #b4b2a9;flex:1">${opts}</select></div>
           <div style="display:flex;align-items:center;gap:8px;"><label style="font-size:12px;color:#5f5e5a;width:120px;">En garantía →</label><select id="pick-warranty" style="font-size:12px;padding:4px;border-radius:6px;border:0.5px solid #b4b2a9;flex:1">${opts}</select></div>
+          <div style="display:flex;align-items:center;gap:8px;"><label style="font-size:12px;color:#5f5e5a;width:120px;">Cerrado →</label><select id="pick-closed" style="font-size:12px;padding:4px;border-radius:6px;border:0.5px solid #b4b2a9;flex:1">${opts}</select></div>
           <div style="display:flex;align-items:center;gap:8px;"><label style="font-size:12px;color:#5f5e5a;width:120px;">Descartado →</label><select id="pick-cancelled" style="font-size:12px;padding:4px;border-radius:6px;border:0.5px solid #b4b2a9;flex:1">${opts}</select></div>
         </div>
         <div style="font-size:11px;color:#888780;margin-bottom:14px;">Encontrados: ${states.join(' · ')}</div>
@@ -4111,6 +4151,7 @@ async function fetchWIStates(){
     trySelect('pick-clienttest',['test','testing','qa','uat','client','delivered']);
     trySelect('pick-done',['done','complet','resolv','completado','closed']);
     trySelect('pick-warranty',['warranty','garant']);
+    trySelect('pick-closed',['closed','cerrad','close','removed']);
     trySelect('pick-cancelled',['cancel','removed','descart','discard','rejected','abandon']);
   }catch(err){showToast('Error: '+err.message,'error');}
 }
@@ -4125,6 +4166,7 @@ function applyPickedStates(){
   proj.devops.stPruebasCliente=document.getElementById('pick-clienttest')?.value||proj.devops.stPruebasCliente;
   proj.devops.stCompletado=document.getElementById('pick-done')?.value||proj.devops.stCompletado||proj.devops.stTerminado;
   proj.devops.stEnGarantia=document.getElementById('pick-warranty')?.value||proj.devops.stEnGarantia;
+  proj.devops.stCerrado=document.getElementById('pick-closed')?.value||proj.devops.stCerrado||'Closed';
   proj.devops.stDescartadoCliente=document.getElementById('pick-cancelled')?.value||proj.devops.stDescartadoCliente;
   document.getElementById('modal-area').innerHTML='';
   saveState();render();showToast('✓ Estados aplicados','success');
@@ -4237,10 +4279,10 @@ async function exportPDF(){
   const minD=norm(new Date(Math.min(...allD.map(d=>d.getTime())))),maxD=norm(new Date(Math.max(...allD.map(d=>d.getTime()))));
     const backlogH=visibleTasks.filter(t=>t.estado==='nuevo').reduce((s,t)=>s+taskCountableHours(t),0);
     const committedH=visibleTasks.filter(t=>t.estado!=='nuevo').reduce((s,t)=>s+taskCountableHours(t),0);
-    const completedCommittedH=visibleTasks.filter(t=>t.estado==='completado').reduce((s,t)=>s+taskCountableHours(t),0);
+    const completedCommittedH=visibleTasks.filter(t=>isDoneE(t.estado)).reduce((s,t)=>s+taskCountableHours(t),0);
     const remainingCommittedH=Math.max(0,committedH-completedCommittedH);
     const tH=committedH;
-    const aS=pdfTasks.filter(t=>t.estado!=='completado'&&t.estado!=='pausa_cliente'&&t.estado!=='pruebas_cliente');
+    const aS=pdfTasks.filter(t=>!isDoneE(t.estado)&&t.estado!=='pausa_cliente'&&t.estado!=='pruebas_cliente');
     const activeCommittedH=remainingCommittedH;
     const realUsage=calcProjectRealUsage(proj);
       const pad=norm(new Date(maxD));pad.setDate(pad.getDate()+3);
@@ -4264,7 +4306,7 @@ async function exportPDF(){
         <div>Inicio: ${fmt(minD)} → Fin: ${fmt(maxD)}</div>
         <div>${wdB(minD,maxD)} días hábiles · ~${Math.ceil(wdB(minD,maxD)/5)} semanas</div>
         <div>Backlog: ${backlogH}h · Comprometidas: ${committedH}h</div>
-        <div>${sch.filter(t=>t.estado==='completado').length}/${sch.length} completados · ${activeCommittedH}h restantes comprometidas</div>
+        <div>${sch.filter(t=>isDoneE(t.estado)).length}/${sch.length} completados · ${activeCommittedH}h restantes comprometidas</div>
 
       </div>
     </div>
@@ -4310,14 +4352,14 @@ async function exportPDF(){
           </th>
         </tr></thead>
         <tbody>${pdfTasks.map((t,i)=>{
-          const col=gc(t.adev?.pi||0);const bg=t.estado==='completado'?'#16A34A':col.bar,fg=t.estado==='completado'?'#ffffff':col.text;
+          const col=gc(t.adev?.pi||0);const bg=t.estado==='cerrado'?'#5F5E5A':isDoneE(t.estado)?'#16A34A':col.bar,fg=isDoneE(t.estado)?'#ffffff':col.text;
       
 
-          const estBg=t.estado==='nuevo'?'#e6f1fb':t.estado==='aprobado'?'#f1efe8':t.estado==='completado'?'#9fe1cb':t.estado==='en_desarrollo'?'#b5d4f4':t.estado==='resolviendo_incidencias'?'#faeeda':t.estado==='pausa_cliente'?'#faeeda':t.estado==='pruebas_cliente'?'#E8E3FF':t.estado==='en_garantia'?'#E3F6EE':t.estado==='descartado_cliente'?'#e8e5df':'#f1efe8';
-          const estCl=t.estado==='nuevo'?'#0c447c':t.estado==='aprobado'?'#5f5e5a':t.estado==='completado'?'#085041':t.estado==='en_desarrollo'?'#0c447c':t.estado==='resolviendo_incidencias'?'#b25500':t.estado==='pausa_cliente'?'#633806':t.estado==='pruebas_cliente'?'#4A3B8F':t.estado==='en_garantia'?'#176B4D':t.estado==='descartado_cliente'?'#5f0a0a':'#5f5e5a';
+          const estBg=t.estado==='nuevo'?'#e6f1fb':t.estado==='aprobado'?'#f1efe8':t.estado==='cerrado'?'#d3d1c7':isDoneE(t.estado)?'#9fe1cb':t.estado==='en_desarrollo'?'#b5d4f4':t.estado==='resolviendo_incidencias'?'#faeeda':t.estado==='pausa_cliente'?'#faeeda':t.estado==='pruebas_cliente'?'#E8E3FF':t.estado==='en_garantia'?'#E3F6EE':t.estado==='descartado_cliente'?'#e8e5df':'#f1efe8';
+          const estCl=t.estado==='nuevo'?'#0c447c':t.estado==='aprobado'?'#5f5e5a':t.estado==='cerrado'?'#2c2c2a':isDoneE(t.estado)?'#085041':t.estado==='en_desarrollo'?'#0c447c':t.estado==='resolviendo_incidencias'?'#b25500':t.estado==='pausa_cliente'?'#633806':t.estado==='pruebas_cliente'?'#4A3B8F':t.estado==='en_garantia'?'#176B4D':t.estado==='descartado_cliente'?'#5f0a0a':'#5f5e5a';
           const rowBg=i%2===0?'#fff':'#fafaf8';
-          return `<tr style="opacity:${t.estado==='completado'?'0.6':'1'}">
-            <td style="padding:3px 7px;border:0.5px solid #d3d1c7;background:${rowBg};"><span style="background:${estBg};color:${estCl};font-size:10px;padding:1px 6px;border-radius:8px;font-weight:500;${t.estado==='descartado_cliente'?'text-decoration:line-through;':''}">${t.estado==='nuevo'?'Nuevo':t.estado==='aprobado'?'Aprobado':t.estado==='en_desarrollo'?'En desarrollo':t.estado==='resolviendo_incidencias'?'Resolviendo incidencias':t.estado==='pausa_cliente'?'Pausado':t.estado==='pruebas_cliente'?'Probando':t.estado==='completado'?'Completado':t.estado==='en_garantia'?'En Garantía':t.estado==='descartado_cliente'?'Descartado':'Aprobado'}</span>${t.estado==='descartado_cliente'&&t.motivoDescarte?`<div style="font-size:9px;color:#5f0a0a;margin-top:2px;font-style:italic;">${String(t.motivoDescarte).replace(/</g,'&lt;').slice(0,80)}</div>`:''}</td>
+          return `<tr style="opacity:${isDoneE(t.estado)?'0.6':'1'}">
+            <td style="padding:3px 7px;border:0.5px solid #d3d1c7;background:${rowBg};"><span style="background:${estBg};color:${estCl};font-size:10px;padding:1px 6px;border-radius:8px;font-weight:500;${t.estado==='descartado_cliente'?'text-decoration:line-through;':''}">${t.estado==='nuevo'?'Nuevo':t.estado==='aprobado'?'Aprobado':t.estado==='en_desarrollo'?'En desarrollo':t.estado==='resolviendo_incidencias'?'Resolviendo incidencias':t.estado==='pausa_cliente'?'Pausado':t.estado==='pruebas_cliente'?'Probando':isDoneE(t.estado)?'Completado':t.estado==='en_garantia'?'En Garantía':t.estado==='descartado_cliente'?'Descartado':'Aprobado'}</span>${t.estado==='descartado_cliente'&&t.motivoDescarte?`<div style="font-size:9px;color:#5f0a0a;margin-top:2px;font-style:italic;">${String(t.motivoDescarte).replace(/</g,'&lt;').slice(0,80)}</div>`:''}</td>
             <td style="padding:3px 7px;border:0.5px solid #d3d1c7;background:${rowBg};font-weight:500;white-space:nowrap;">${t.id}</td>
             <td style="padding:3px 7px;border:0.5px solid #d3d1c7;background:${rowBg};">${t.name}</td>
             <td style="padding:3px 7px;border:0.5px solid #d3d1c7;background:${rowBg};text-align:center;font-weight:500;">${t.pri}</td>
@@ -4389,7 +4431,7 @@ function exportExcel(){
     const visible=displaySortedTasks(sch).filter(t=>taskMatchesFilters(t,proj));
     if(!visible.length){alert('No hay tareas para exportar (revisa los filtros activos).');return;}
 
-    const estLabel={nuevo:'Nuevo',aprobado:'Aprobado',en_desarrollo:'En desarrollo',resolviendo_incidencias:'Resolviendo incidencias',pausa_cliente:'Pausado',pruebas_cliente:'Probando',completado:'Completado',en_garantia:'En Garantía',descartado_cliente:'Descartado por cliente'};
+    const estLabel={nuevo:'Nuevo',aprobado:'Aprobado',en_desarrollo:'En desarrollo',resolviendo_incidencias:'Resolviendo incidencias',pausa_cliente:'Pausado',pruebas_cliente:'Probando',completado:'Completado',cerrado:'Cerrado',en_garantia:'En Garantía',descartado_cliente:'Descartado por cliente'};
     const hpd=proj.hpd||8;
 
     const rows=visible.map(t=>({
@@ -4471,7 +4513,7 @@ function exportExcel(){
 
     // Hoja "Horas reales" — desglose por tarea cerrada
     const realRows=visible
-      .filter(t=>t.estado==='completado')
+      .filter(t=>isDoneE(t.estado))
       .map(t=>{
         const u=calcTaskRealUsage(t,proj);
         const savings=u.committed-u.hoursReal;
@@ -4524,14 +4566,14 @@ function exportAudit(){
   const btn=document.getElementById('btn-audit');
   if(btn)btn.disabled=true;
   try{
-    const estLabel={nuevo:'Nuevo',aprobado:'Aprobado',en_desarrollo:'En desarrollo',resolviendo_incidencias:'Resolviendo incidencias',pausa_cliente:'Pausado',pruebas_cliente:'Probando',completado:'Completado',en_garantia:'En Garantía',descartado_cliente:'Descartado por cliente'};
+    const estLabel={nuevo:'Nuevo',aprobado:'Aprobado',en_desarrollo:'En desarrollo',resolviendo_incidencias:'Resolviendo incidencias',pausa_cliente:'Pausado',pruebas_cliente:'Probando',completado:'Completado',cerrado:'Cerrado',en_garantia:'En Garantía',descartado_cliente:'Descartado por cliente'};
     const wb=XLSX.utils.book_new();
 
     // ── Hoja Resumen
     const sumRows=G.projects.map(p=>{
       const ru=calcProjectRealUsage(p);
       const committedAll=p.tasks.reduce((s,t)=>s+taskBaseHours(t),0);
-      const committedDone=p.tasks.filter(t=>t.estado==='completado').reduce((s,t)=>s+taskBaseHours(t),0);
+      const committedDone=p.tasks.filter(t=>isDoneE(t.estado)).reduce((s,t)=>s+taskBaseHours(t),0);
       const delta=committedDone-ru.hoursReal;
       return {
         'Proyecto':p.name,
@@ -4563,7 +4605,7 @@ function exportAudit(){
         const delayHours=delayDays*hpd;
         const testHours=testDays*hpd;
 
-        const isDone=t.estado==='completado';
+        const isDone=isDoneE(t.estado);
         const so=t.so||null;
         const eoReal=t.eoReal||null;
         const eoPlan=t.eoPlan||null;
@@ -4766,7 +4808,7 @@ document.getElementById('root').addEventListener('change',function(e){
       const _newTask=_sch.find(x=>x.id===taskId);
       const _newDev=allDevs(proj).find(d=>d.id===devId);
       if(_newTask&&_newDev){
-        const _conf=_sch.filter(x=>x.id!==taskId&&x.estado!=='completado'&&x.adev&&x.adev.id===devId&&x.start<_newTask.end&&x.end>_newTask.start);
+        const _conf=_sch.filter(x=>x.id!==taskId&&!isDoneE(x.estado)&&x.adev&&x.adev.id===devId&&x.start<_newTask.end&&x.end>_newTask.start);
         // Cross-proyecto: tareas activas del dev en otros proyectos
         const _xConf=getDevConflicts(devId,_newTask.start,_newTask.end,proj.id+':'+taskId).filter(c=>c.projectId!==proj.id);
         if(_conf.length>0)showToast('\u26a0 '+_newDev.name+' solapamiento local con '+_conf.map(c=>c.id).join(', '),'error');
